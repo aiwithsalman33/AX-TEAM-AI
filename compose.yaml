@@ -1,0 +1,79 @@
+name: team-management
+
+services:
+  db:
+    image: postgres:19.0-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+      DB_AUTH_PASSWORD: ${DB_AUTH_PASSWORD:?}
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?}
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./docker/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [internal]
+    healthcheck:
+      # Over TCP: the temporary server used during first start has no TCP listener.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: team-management-app
+    build: .
+    command: ["node", "dist/migrate.mjs"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: postgres://app_migrator:${DB_MIGRATOR_PASSWORD:?}@db:5432/app
+    networks: [internal]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck: { disable: true }
+
+  app:
+    image: team-management-app
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://app_user:${DB_APP_PASSWORD:?}@db:5432/app
+    networks: [internal, edge]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+    depends_on:
+      app: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+networks:
+  internal:
+    internal: true
+  edge:
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

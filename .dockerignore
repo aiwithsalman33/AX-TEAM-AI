@@ -1,0 +1,12 @@
+.git
+node_modules
+.next
+dist
+coverage
+tests
+playwright-report
+test-results
+.env
+.env.*
+backups
+*.md
