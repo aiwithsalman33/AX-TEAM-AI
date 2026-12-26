@@ -4,18 +4,38 @@ import { useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { CheckField, Field, SelectField } from "@/components/fields";
 import type { Role } from "@/lib/session";
-import { createUserAction, updateUserAction } from "./actions";
+import { approveSignupAction, createUserAction, resetPasswordAction, updateUserAction } from "./actions";
 
+/** Plain text, so the admin can check it. The user replaces it at the next sign-in. */
+const PasswordField = () => (
+  <Field label="Password (optional)" name="password" autoComplete="off" autoCapitalize="none" spellCheck={false} minLength={10} maxLength={128} hint="At least 10 characters. Leave it empty to get one made for you." />
+);
+
+export function SetPasswordForm({ id }: { id: string }) {
+  return (
+    <ActionForm action={resetPasswordAction} submit="Set password">
+      <input type="hidden" name="id" value={id} />
+      <PasswordField />
+      <p className="text-sm text-muted-foreground">This signs them out. They choose their own password at the next sign-in.</p>
+    </ActionForm>
+  );
+}
+
+type Request = { id: string; name: string; email: string; phone: string | null };
 type Values = { id: string; name: string; email: string; role: Role; teamId: string | null; phone: string | null; joiningDate: string; managedTeamIds: string[] };
 
-export function UserForm({ user, teams, today }: { user?: Values; teams: { value: string; label: string }[]; today: string }) {
+/** Creates or edits a user, or approves a request for an account. */
+export function UserForm({ user, request, teams, today }: { user?: Values; request?: Request; teams: { value: string; label: string }[]; today: string }) {
   const [role, setRole] = useState<Role>(user?.role ?? "employee");
+  const known = user ?? request;
   return (
-    <ActionForm action={user ? updateUserAction : createUserAction} submit={user ? "Save" : "Create user"}>
-      {user && <input type="hidden" name="id" value={user.id} />}
-      <Field label="Name" name="name" defaultValue={user?.name} required maxLength={100} />
-      <Field label="Email" name="email" type="email" defaultValue={user?.email} required />
-      <Field label="Phone (optional)" name="phone" type="tel" defaultValue={user?.phone ?? ""} maxLength={30} />
+    <ActionForm action={request ? approveSignupAction : user ? updateUserAction : createUserAction} submit={request ? "Approve" : user ? "Save" : "Create user"}>
+      {known && <input type="hidden" name="id" value={known.id} />}
+      <Field label="Name" name="name" defaultValue={known?.name} required maxLength={100} />
+      {request
+        ? <p className="text-sm">Email: <strong className="font-medium break-all">{request.email}</strong></p>
+        : <Field label="Email" name="email" type="email" defaultValue={user?.email} required />}
+      <Field label="Phone (optional)" name="phone" type="tel" defaultValue={known?.phone ?? ""} maxLength={30} />
       <Field label="Joining date" name="joiningDate" type="date" defaultValue={user?.joiningDate ?? today} required />
       <SelectField label="Role" name="role" value={role} onChange={(e) => setRole(e.target.value as Role)} options={[{ value: "employee", label: "Employee" }, { value: "manager", label: "Manager" }, { value: "admin", label: "Admin" }]} />
       {role === "employee" && <SelectField label="Team" name="teamId" defaultValue={user?.teamId ?? ""} options={teams} placeholder="Choose a team" required />}
@@ -25,7 +45,9 @@ export function UserForm({ user, teams, today }: { user?: Values; teams: { value
           {teams.map((t) => <CheckField key={t.value} label={t.label} name="managedTeamIds[]" value={t.value} defaultChecked={user?.managedTeamIds.includes(t.value)} />)}
         </fieldset>
       )}
-      {!user && <p className="text-sm text-muted-foreground">You get a temporary password to pass on. It must be changed at the first sign-in.</p>}
+      {request && <p className="text-sm text-muted-foreground">Make sure that this person really sent the request. They sign in with the password they chose.</p>}
+      {!known && <PasswordField />}
+      {!known && <p className="text-sm text-muted-foreground">They get a welcome email with this password if email is set up. It must be changed at the first sign-in.</p>}
     </ActionForm>
   );
 }

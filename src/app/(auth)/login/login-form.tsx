@@ -29,7 +29,7 @@ export function LoginForm() {
     if (!response || response.status >= 500) setError("Signing in is not possible right now. Please try again.");
     else if (response.status === 429) setError(body?.message ?? "Too many attempts. Please wait and try again.");
     else if (response.status === 403) setError(body?.message ?? "You cannot sign in.");
-    else setError("The email or password is not correct.");
+    else setError("The email or password is not correct. If you just signed up, wait for your admin to approve you.");
   }
 
   return (

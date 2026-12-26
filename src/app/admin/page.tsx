@@ -1,16 +1,16 @@
 import { Building2, Clock, Coffee, Laptop, LogOut, Network, Palmtree, Users } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { PageTitle, Section, Stat, StatGrid } from "@/components/page";
+import { PageTitle, Section, Stat, StatGrid, TextLink } from "@/components/page";
 import { withUser } from "@/db/client";
 import { liveBoard } from "@/features/attendance/service";
 import { LiveBoard } from "@/features/attendance/views";
-import { listDepartments, listTeams, listUsers } from "@/features/people/service";
+import { listDepartments, listSignups, listTeams, listUsers } from "@/features/people/service";
 import { requireUser } from "@/lib/session";
 
 export default async function AdminDashboard() {
   const user = await requireUser("admin");
   const data = await withUser(user.id, async (tx) => ({
-    ...(await liveBoard(tx)), departments: await listDepartments(tx), teams: await listTeams(tx), users: await listUsers(tx),
+    ...(await liveBoard(tx)), departments: await listDepartments(tx), teams: await listTeams(tx), users: await listUsers(tx), signups: await listSignups(tx),
   }));
   const staff = data.users.filter((u) => !u.profile.deactivatedAt);
   const n = (status: string) => data.board.filter((r) => r.status === status).length;
@@ -18,6 +18,11 @@ export default async function AdminDashboard() {
     <>
       <AutoRefresh />
       <PageTitle title="Dashboard" description="Updates every 30 seconds." />
+      {data.signups.length > 0 && (
+        <p className="rounded-2xl border border-primary/30 bg-accent px-4 py-3 text-sm">
+          {data.signups.length === 1 ? "1 person is" : `${data.signups.length} people are`} waiting for approval. <TextLink href="/admin/users">Review</TextLink>
+        </p>
+      )}
       <StatGrid>
         <Stat icon={Building2} label="Departments" value={data.departments.length} />
         <Stat icon={Network} label="Teams" value={data.teams.length} />

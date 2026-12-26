@@ -2,9 +2,10 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { authDatabase } from "@/db/auth-client";
 import { account, authEvents, profiles, rateLimit, session, user, verification } from "@/db/schema";
+import { clearAttempts, countAttempt, limitReached } from "./attempts";
 import { env } from "./env";
 import { mailEnabled, sendMail } from "./mail";
 
@@ -12,7 +13,6 @@ export const MIN_PASSWORD_LENGTH = 10;
 
 const MAX_FAILURES = 10;
 const MAX_RESET_EMAILS = 3;
-const WINDOW_MS = 15 * 60 * 1000;
 const RESET_MINUTES = 30;
 
 const failureKey = (email: unknown) => `sign-in-failures:${String(email).trim().toLowerCase()}`;
@@ -20,27 +20,8 @@ const resetKey = (email: unknown) => `reset-emails:${String(email).trim().toLowe
 
 /** Limits attempts against one account, wherever they come from. */
 async function assertBelow(key: string, limit: number, message: string) {
-  const [row] = await authDatabase().select().from(rateLimit).where(eq(rateLimit.key, key));
-  if (row && row.count >= limit && Date.now() - row.lastRequest < WINDOW_MS) {
-    throw new APIError("TOO_MANY_REQUESTS", { message });
-  }
+  if (await limitReached(key, limit)) throw new APIError("TOO_MANY_REQUESTS", { message });
 }
-
-async function countAttempt(key: string) {
-  const now = Date.now();
-  await authDatabase()
-    .insert(rateLimit)
-    .values({ key, count: 1, lastRequest: now })
-    .onConflictDoUpdate({
-      target: rateLimit.key,
-      set: {
-        count: sql`case when ${rateLimit.lastRequest} < ${now - WINDOW_MS} then 1 else ${rateLimit.count} + 1 end`,
-        lastRequest: now,
-      },
-    });
-}
-
-const clearAttempts = (key: string) => authDatabase().delete(rateLimit).where(eq(rateLimit.key, key));
 
 /**
  * Not awaited by the caller, so the response takes equally long whether or not
@@ -87,8 +68,9 @@ function createAuth() {
       max: 100,
       customRules: { "/sign-in/email": { window: 60, max: 20 }, "/request-password-reset": { window: 60, max: 10 }, "/reset-password": { window: 60, max: 10 } },
     },
-    // Accounts are managed by an admin. Only signing in and out is public, and
-    // resetting a password when email is configured.
+    // Accounts are managed by an admin. People ask for one through signup.ts, not
+    // through Better Auth. Only signing in and out is public here, and resetting
+    // a password when email is configured.
     disabledPaths: [
       "/sign-up/email", "/update-user", "/change-email", "/change-password", "/set-password", "/delete-user",
       ...(mailEnabled() ? [] : ["/request-password-reset", "/reset-password"]), "/send-verification-email", "/verify-email", "/sign-in/social",

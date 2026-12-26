@@ -50,6 +50,20 @@
       "when": 1798268676858,
       "tag": "0006_correction_breaks_default",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798278951124,
+      "tag": "0007_signup_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798278954922,
+      "tag": "0008_signup_requests_security",
+      "breakpoints": true
     }
   ]
 }

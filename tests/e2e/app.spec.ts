@@ -78,7 +78,7 @@ test("admin sets up the company", async ({ browser }) => {
       await page.getByLabel("Media: Video").check();
     }
     await page.getByRole("button", { name: "Create user" }).click();
-    const toast = page.getByText(`${person.name} was created. Temporary password:`);
+    const toast = page.getByText(`${person.name} was created.`);
     person.temporary = (await toast.innerText()).split("password: ")[1]!.trim();
     await expect(page.getByRole("cell", { name: person.email })).toBeVisible();
   }
@@ -213,6 +213,71 @@ test("nobody reaches other people's data by calling the server directly", async 
   // The same request works for the admin, so the replay itself is valid.
   await admin.request.post(sent.url(), { headers, data: body });
   expect(await departments()).toContain("Hacked!");
+});
+
+test("a person signs up, and gets in only after an admin approves", async ({ browser }) => {
+  const page = await open(browser, "nila");
+  const email = "nila@example.test";
+  const signIn = async () => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+  };
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await page.getByLabel("Full name").fill("Nila New");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Repeat the password").fill("something-different");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText("The passwords do not match.")).toBeVisible();
+  await page.getByLabel("Repeat the password").fill(PASSWORD);
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/sign-up.png` });
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByRole("status")).toContainText("Your request was sent");
+  await signIn();
+  await expect(page.getByText("wait for your admin to approve you")).toBeVisible();
+
+  const admin = pages.admin!;
+  await admin.goto("/admin");
+  await expect(admin.getByText("1 person is waiting for approval.")).toBeVisible();
+  await admin.getByRole("link", { name: "Review" }).click();
+  await admin.getByRole("row", { name: /Nila New/ }).getByRole("button", { name: "Approve" }).click();
+  const dialog = admin.getByRole("dialog");
+  await dialog.getByLabel("Team").selectOption({ index: 1 });
+  if (process.env.SCREENSHOTS) await admin.screenshot({ path: `${process.env.SCREENSHOTS}/approve.png` });
+  await dialog.getByRole("button", { name: "Approve" }).click();
+  await expect(admin.getByText("Nila New was approved")).toBeVisible();
+  await expect(admin.getByText("waiting for approval")).toHaveCount(0);
+  await expect.poll(() => smtp.messages.some((m) => m.includes(`To: ${email}`) && m.includes("Welcome to the Axxeler team"))).toBe(true);
+  await signIn();
+  await expect(page).toHaveURL(/\/employee$/);
+});
+
+test("an admin chooses a password, and the new user gets a welcome email", async ({ browser }) => {
+  const admin = pages.admin!;
+  const email = "devi@example.test";
+  await admin.goto("/admin/users");
+  await admin.getByRole("button", { name: "New user" }).click();
+  await admin.getByLabel("Name").fill("Devi Direct");
+  await admin.getByLabel("Email").fill(email);
+  await admin.getByLabel("Team").selectOption({ index: 1 });
+  await admin.getByLabel("Password (optional)").fill("picked-by-admin");
+  if (process.env.SCREENSHOTS) await admin.screenshot({ path: `${process.env.SCREENSHOTS}/new-user.png` });
+  await admin.getByRole("button", { name: "Create user" }).click();
+  await expect(admin.getByText(`A welcome email was sent to ${email}. Temporary password: picked-by-admin`)).toBeVisible();
+  const mail = smtp.messages.find((m) => m.includes(`To: ${email}`))!;
+  for (const part of ["Subject: Welcome to the Axxeler team", "http://localhost:3100/login", "Temporary password: picked-by-admin", "Team: Media: Design"]) expect(mail).toContain(part);
+  await firstSignIn(await open(browser, "devi"), email, "picked-by-admin");
+
+  await admin.getByRole("row", { name: /Devi Direct/ }).getByRole("button", { name: "Set password" }).click();
+  await admin.getByRole("dialog").getByLabel("Password (optional)").fill("second-from-admin");
+  await admin.getByRole("dialog").getByRole("button", { name: "Set password" }).click();
+  await expect(admin.getByText("Temporary password: second-from-admin")).toBeVisible();
+  await pages.devi!.goto("/employee");
+  await expect(pages.devi!).toHaveURL(/login/);
+  await firstSignIn(pages.devi!, email, "second-from-admin");
 });
 
 test("a forgotten password is reset by email", async ({ browser }) => {

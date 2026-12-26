@@ -25,13 +25,14 @@ async function setManagedTeams(tx: Tx, managerId: string, role: Role, teamIds: s
   if (added.length) await tx.insert(teamManagers).values(added.map((teamId) => ({ teamId, managerId })));
 }
 
-const teamFor = (input: UserInput) => {
+const teamFor = (input: Pick<UserInput, "role" | "teamId">) => {
   if (input.role === "employee" && !input.teamId) throw new UserError("Choose a team for this employee.");
   return input.role === "employee" ? input.teamId! : null;
 };
 
-export async function createUser(tx: Tx, input: UserInput) {
-  const password = temporaryPassword();
+/** Uses the given password or makes one up. Either way it must be changed at the first sign-in. */
+export async function createUser(tx: Tx, input: UserInput & { password?: string }) {
+  const password = input.password ?? temporaryPassword();
   const teamId = teamFor(input);
   const { rows } = await tx.execute<{ id: string }>(sql`select app.create_user(
     ${input.name}, ${input.email}, ${await hashPassword(password)}, ${input.role}::public.user_role,
@@ -51,8 +52,7 @@ export async function updateUser(tx: Tx, id: string, input: UserInput) {
   await setManagedTeams(tx, id, input.role, input.managedTeamIds);
 }
 
-export async function resetPassword(tx: Tx, id: string) {
-  const password = temporaryPassword();
+export async function resetPassword(tx: Tx, id: string, password = temporaryPassword()) {
   await tx.execute(sql`select app.reset_password(${id}::uuid, ${await hashPassword(password)})`);
   return password;
 }
@@ -78,6 +78,27 @@ export async function listUsers(tx: Tx) {
   return users.map((u) => ({ ...u, managedTeamIds: managed.filter((m) => m.managerId === u.profile.userId).map((m) => m.teamId) }));
 }
 
+export type SignupRequest = { id: string; name: string; email: string; phone: string | null; createdAt: Date };
+
+/** People waiting for an admin. Empty for everyone else. */
+export async function listSignups(tx: Tx): Promise<SignupRequest[]> {
+  const { rows } = await tx.execute<{ id: string; name: string; email: string; phone: string | null; created_at: string | Date }>(sql`select * from app.signup_requests()`);
+  return rows.map(({ created_at, ...r }) => ({ ...r, createdAt: new Date(created_at) }));
+}
+
+/** Creates the account with the password that the person chose. Returns their email address. */
+export async function approveSignup(tx: Tx, requestId: string, input: Omit<UserInput, "email">) {
+  const { rows } = await tx.execute<{ user_id: string; email: string }>(sql`select * from app.approve_signup(
+    ${requestId}::uuid, ${input.name}, ${input.role}::public.user_role, ${teamFor(input)}::uuid, ${input.phone ?? null}, ${input.joiningDate}::date)`);
+  const { user_id: id, email } = rows[0]!;
+  await setManagedTeams(tx, id, input.role, input.managedTeamIds);
+  return { id, email };
+}
+
+export async function rejectSignup(tx: Tx, requestId: string) {
+  await tx.execute(sql`select app.reject_signup(${requestId}::uuid)`);
+}
+
 /** Teams the current user may see, with their member counts. */
 export async function listTeams(tx: Tx, includeArchived = false) {
   const members = tx
@@ -93,6 +114,12 @@ export async function listTeams(tx: Tx, includeArchived = false) {
     .leftJoin(members, eq(members.teamId, teams.id))
     .where(includeArchived ? undefined : isNull(teams.archivedAt))
     .orderBy(asc(departments.name), asc(teams.name));
+}
+
+/** "Department: Team" for the teams that a new user belongs to or manages. */
+export async function teamNames(tx: Tx, input: Pick<UserInput, "role" | "teamId" | "managedTeamIds">) {
+  const ids = input.role === "employee" ? [input.teamId] : input.role === "manager" ? input.managedTeamIds : [];
+  return (await listTeams(tx)).filter((t) => ids.includes(t.id)).map((t) => `${t.department}: ${t.name}`);
 }
 
 export async function listDepartments(tx: Tx, includeArchived = false) {

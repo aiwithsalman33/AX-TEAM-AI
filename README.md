@@ -165,5 +165,6 @@ Changing the database:
 - An employee who changes team takes their attendance and leave history to the new manager. Tasks stay with the old team.
 - Adding a holiday does not recalculate leave that was already requested.
 - Unused days are carried forward when the new leave year begins. Later changes to the old year need a balance adjustment by an admin.
-- With the `SMTP_…` values set, users can reset a forgotten password by email, and **Settings → Email** sends a test. Without them, an admin resets passwords. No other emails are sent.
+- With the `SMTP_…` values set, users can reset a forgotten password by email, and **Settings → Email** sends a test. Without them, an admin resets passwords. New users get a welcome email with their sign-in details, and so do people whose sign-up is approved. No other emails are sent. The text is in `src/features/people/welcome-mail.ts`.
+- People can ask for an account on the sign-in page. It is only a request: an admin chooses the role and team and approves or rejects it under **Users**. Email addresses are not verified, so check that the person really sent it.
 - Not included: payroll, screen monitoring, GPS tracking, chat and a mobile app.

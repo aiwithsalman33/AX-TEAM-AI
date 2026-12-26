@@ -21,12 +21,13 @@ export function formToObject(form: FormData): Record<string, unknown> {
 /**
  * Wraps every change: checks the session and role, validates the input, then
  * runs in a transaction filtered by row-level security. `run` returns the
- * message shown to the user.
+ * message shown to the user, or a function that returns it and runs after the
+ * change is saved, for example to send an email about it.
  */
 export function userAction<S extends z.ZodType>(
   roles: Role[],
   schema: S,
-  run: (ctx: { user: CurrentUser; tx: Tx }, input: z.output<S>) => Promise<string>,
+  run: (ctx: { user: CurrentUser; tx: Tx }, input: z.output<S>) => Promise<string | (() => Promise<string>)>,
 ): Action {
   return async (_previous, form) => {
     try {
@@ -36,7 +37,8 @@ export function userAction<S extends z.ZodType>(
         return { ok: false, message: "You do not have access to this." };
       }
       const input = schema.parse(formToObject(form));
-      const message = await withUser(user.id, (tx) => run({ user, tx }, input));
+      const result = await withUser(user.id, (tx) => run({ user, tx }, input));
+      const message = typeof result === "string" ? result : await result();
       revalidatePath("/", "layout");
       return { ok: true, message };
     } catch (error) {

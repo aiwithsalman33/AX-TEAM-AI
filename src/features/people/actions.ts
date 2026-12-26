@@ -2,8 +2,10 @@
 
 import { z } from "zod";
 import { userAction } from "@/lib/action";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth";
 import { checkbox, date, id, optionalId, optionalText, text } from "@/lib/validation";
 import * as people from "./service";
+import { welcome } from "./welcome-mail";
 
 const userFields = z.object({
   name: text("Name", 100),
@@ -15,9 +17,23 @@ const userFields = z.object({
   joiningDate: date,
 });
 
-export const createUserAction = userAction(["admin"], userFields, async ({ tx }, input) => {
+const newPassword = z.string().min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters for the password.`).max(128, "This password is too long.").optional();
+
+export const createUserAction = userAction(["admin"], userFields.extend({ password: newPassword }), async ({ tx }, input) => {
   const { password } = await people.createUser(tx, input);
-  return `${input.name} was created. Temporary password: ${password}`;
+  const teams = await people.teamNames(tx, input);
+  return async () => `${input.name} was created. ${await welcome({ ...input, teams, temporaryPassword: password })} Temporary password: ${password}`;
+});
+
+export const approveSignupAction = userAction(["admin"], userFields.omit({ email: true }).extend({ id }), async ({ tx }, { id, ...input }) => {
+  const { email } = await people.approveSignup(tx, id, input);
+  const teams = await people.teamNames(tx, input);
+  return async () => `${input.name} was approved. ${await welcome({ ...input, email, teams })}`;
+});
+
+export const rejectSignupAction = userAction(["admin"], z.object({ id }), async ({ tx }, input) => {
+  await people.rejectSignup(tx, input.id);
+  return "Request rejected.";
 });
 
 export const updateUserAction = userAction(["admin"], userFields.extend({ id }), async ({ tx }, { id, ...input }) => {
@@ -25,8 +41,8 @@ export const updateUserAction = userAction(["admin"], userFields.extend({ id }),
   return "User saved.";
 });
 
-export const resetPasswordAction = userAction(["admin"], z.object({ id }), async ({ tx }, input) => {
-  return `Temporary password: ${await people.resetPassword(tx, input.id)}`;
+export const resetPasswordAction = userAction(["admin"], z.object({ id, password: newPassword }), async ({ tx }, input) => {
+  return `Pass this on. Temporary password: ${await people.resetPassword(tx, input.id, input.password)}`;
 });
 
 export const setActiveAction = userAction(["admin"], z.object({ id, active: checkbox }), async ({ tx }, input) => {

@@ -12,7 +12,8 @@ export default async function LoginPage() {
   return (
     <Section title="Sign in">
       <LoginForm />
-      <p className="mt-4 text-sm text-muted-foreground">{mailEnabled() ? <TextLink href="/forgot-password">Forgot your password?</TextLink> : "Forgot your password? Ask your admin to reset it."}</p>
+      <p className="mt-4 text-sm text-muted-foreground">New here? <TextLink href="/sign-up">Create an account</TextLink></p>
+      <p className="mt-2 text-sm text-muted-foreground">{mailEnabled() ? <TextLink href="/forgot-password">Forgot your password?</TextLink> : "Forgot your password? Ask your admin to reset it."}</p>
     </Section>
   );
 }

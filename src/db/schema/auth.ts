@@ -70,3 +70,16 @@ export const rateLimit = authSchema.table("rate_limit", {
   count: integer().notNull(),
   lastRequest: bigint({ mode: "number" }).notNull(),
 });
+
+/**
+ * People who asked for an account. Not an account: signing in needs an admin's
+ * approval first. The row is deleted when an admin decides.
+ */
+export const signupRequest = authSchema.table("signup_request", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  email: text().notNull().unique(), // always lower case
+  phone: text(),
+  password: text().notNull(), // hashed
+  createdAt: createdAt(),
+});
