@@ -38,3 +38,8 @@ export async function withUser<T>(userId: string, run: (tx: Tx) => Promise<T>): 
 export async function pingDatabase(): Promise<void> {
   await database().execute(sql`select 1`);
 }
+
+/** Flags forgotten check-outs and opens leave accounts. Needs no user and returns no data. */
+export async function runMaintenance(): Promise<void> {
+  await database().execute(sql`select app.run_maintenance()`);
+}

@@ -52,8 +52,8 @@ export const correctionRequests = pgTable(
     workDate: date().notNull(),
     proposedCheckInAt: timestamp({ withTimezone: true }).notNull(),
     proposedCheckOutAt: timestamp({ withTimezone: true }).notNull(),
-    /** Null keeps the recorded breaks. */
-    proposedBreaks: jsonb().$type<{ startAt: string; endAt: string }[]>(),
+    /** The complete list of breaks after the correction. */
+    proposedBreaks: jsonb().$type<{ startAt: string; endAt: string }[]>().default([]),
     reason: text().notNull(),
     status: correctionStatus().notNull().default("pending"),
     decidedBy: uuid().references(() => profiles.userId),

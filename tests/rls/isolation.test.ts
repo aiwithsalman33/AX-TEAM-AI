@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { app, closePools, createCompany, insertId, owner, query, type Company } from "../helpers";
+import { app, closePools, createCompany, insertId, owner, query, workday, type Company } from "../helpers";
 
 let c: Company;
 /** For each table, the ID of one row about Alice (team A) and one about Bob (team B). */
@@ -15,7 +15,8 @@ async function seedFor(user: string, team: string, manager: string) {
   const leave = await insertId(
     `insert into leave_requests (user_id, leave_type_id, start_date, end_date, reason, certificate_url)
      values ($1, $2, '2026-03-02', '2026-03-05', 'Ill', 'https://drive.google.com/file/d/cert')`, [user, rows[0]!.id]);
-  const account = await insertId("insert into leave_accounts (user_id, leave_type_id, leave_year) values ($1, $2, 2026)", [user, rows[0]!.id]);
+  // Opened, with its yearly credit, when the user was created.
+  const account = (await owner.query("select id from leave_accounts where user_id = $1 and leave_type_id = $2", [user, rows[0]!.id])).rows[0]!.id as string;
   const task = await insertId("insert into tasks (team_id, assignee_id, title, created_by) values ($1, $2, 'Task', $3)", [team, user, manager]);
   return {
     auth_events: await insertId("insert into auth_events (user_id, type) values ($1, 'login')", [user]),
@@ -27,7 +28,7 @@ async function seedFor(user: string, team: string, manager: string) {
     leave_requests: leave,
     leave_request_days: await insertId("insert into leave_request_days (leave_request_id, date, amount, leave_year) values ($1, '2026-03-02', 1, 2026)", [leave]),
     leave_accounts: account,
-    leave_ledger: await insertId("insert into leave_ledger (account_id, kind, amount) values ($1, 'annual_credit', 12)", [account]),
+    leave_ledger: (await owner.query("select id from leave_ledger where account_id = $1", [account])).rows[0]!.id as string,
     tasks: task,
     task_status_history: (await owner.query("select id from task_status_history where task_id = $1", [task])).rows[0]!.id as string,
     task_comments: await insertId("insert into task_comments (task_id, author_id, body) values ($1, $2, 'Hello')", [task, user]),
@@ -100,7 +101,7 @@ describe("changing other people's data", () => {
     const sick = (await owner.query("select id from leave_types where name = 'Sick'")).rows[0]!.id;
     for (const user of [c.amir, c.managerA, c.admin]) {
       await expect(query(user, "insert into work_sessions (user_id, work_date, check_in_at) values ($1, now(), now())", [c.alice])).rejects.toThrow(/row-level security/);
-      await expect(query(user, "insert into leave_requests (user_id, leave_type_id, start_date, end_date, reason) values ($1, $2, '2026-09-01', '2026-09-01', 'x')", [c.alice, sick])).rejects.toThrow(/row-level security/);
+      await expect(query(user, "insert into leave_requests (user_id, leave_type_id, start_date, end_date, reason) values ($1, $2, current_date + 30, current_date + 30, 'x')", [c.alice, sick])).rejects.toThrow(/row-level security/);
     }
   });
 
@@ -162,7 +163,7 @@ describe("people", () => {
 
   it("a manager's own leave is visible to the admin but not to another manager", async () => {
     const casual = (await owner.query("select id from leave_types where name = 'Casual'")).rows[0]!.id;
-    const { rows } = await query(c.managerA, "insert into leave_requests (user_id, leave_type_id, start_date, end_date, reason) values ($1, $2, '2026-08-03', '2026-08-03', 'Trip') returning id", [c.managerA, casual]);
+    const { rows } = await query(c.managerA, "insert into leave_requests (user_id, leave_type_id, start_date, end_date, reason) values ($1, $2, $3, $3, 'Trip') returning id", [c.managerA, casual, workday(0)]);
     expect(await seen(c.managerB, "leave_requests", "id", [rows[0]!.id])).toEqual([]);
     expect(await seen(c.alice, "leave_requests", "id", [rows[0]!.id])).toEqual([]);
     expect(await seen(c.admin, "leave_requests", "id", [rows[0]!.id])).toEqual([rows[0]!.id]);

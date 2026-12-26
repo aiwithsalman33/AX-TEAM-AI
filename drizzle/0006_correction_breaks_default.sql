@@ -1,0 +1,1 @@
+ALTER TABLE "correction_requests" ALTER COLUMN "proposed_breaks" SET DEFAULT '[]'::jsonb;

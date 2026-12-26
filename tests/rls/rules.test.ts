@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { as, closePools, createCompany, createUser, insertId, owner, query, type Company } from "../helpers";
+import { as, closePools, createCompany, createUser, insertId, owner, query, workday, type Company } from "../helpers";
 
 let c: Company;
 let casual: string;
@@ -70,24 +70,24 @@ describe("leave", () => {
   const set = (user: string, id: string, change: string) => query(user, `update leave_requests set ${change} where id = $1`, [id]);
 
   it("always starts as pending and cannot be approved by the applicant", async () => {
-    const request = await apply(c.alice, "2026-05-04");
+    const request = await apply(c.alice, workday(0));
     expect(request.status).toBe("pending");
     await expect(set(c.alice, request.id, "status = 'approved'")).rejects.toThrow(/your own/);
-    const own = await apply(c.managerA, "2026-05-04");
+    const own = await apply(c.managerA, workday(0));
     await expect(set(c.managerA, own.id, "status = 'approved'")).rejects.toThrow(/your own/);
     expect((await set(c.admin, own.id, "status = 'approved'")).rowCount).toBe(1);
   });
 
   it("blocks overlaps but allows two different halves of one day", async () => {
-    await apply(c.amir, "2026-05-11", "2026-05-13");
-    await expect(apply(c.amir, "2026-05-13", "2026-05-14")).rejects.toThrow(/no_overlap/);
-    await apply(c.amir, "2026-05-20", "2026-05-20", "first_half");
-    await apply(c.amir, "2026-05-20", "2026-05-20", "second_half");
-    await expect(apply(c.amir, "2026-05-20")).rejects.toThrow(/no_overlap/);
+    await apply(c.amir, workday(1), workday(3));
+    await expect(apply(c.amir, workday(3), workday(4))).rejects.toThrow(/no_overlap/);
+    await apply(c.amir, workday(8), workday(8), "first_half");
+    await apply(c.amir, workday(8), workday(8), "second_half");
+    await expect(apply(c.amir, workday(8))).rejects.toThrow(/no_overlap/);
   });
 
   it("records who decided, and a rejection needs a reason", async () => {
-    const { id } = await apply(c.alice, "2026-06-01");
+    const { id } = await apply(c.alice, workday(10));
     await expect(set(c.managerA, id, "status = 'rejected'")).rejects.toThrow(/rejection_note/);
     await set(c.managerA, id, `status = 'rejected', decision_note = 'Busy week', decided_by = '${c.admin}'`);
     const { rows } = await owner.query("select decided_by from leave_requests where id = $1", [id]);
@@ -95,7 +95,7 @@ describe("leave", () => {
   });
 
   it("cancelling approved leave needs approval", async () => {
-    const { id } = await apply(c.alice, "2026-06-08");
+    const { id } = await apply(c.alice, workday(11));
     await set(c.managerA, id, "status = 'approved'");
     await expect(set(c.alice, id, "status = 'cancelled'")).rejects.toThrow(/your own/);
     await expect(set(c.managerA, id, "status = 'cancelled'")).rejects.toThrow(/not allowed/);
@@ -104,7 +104,7 @@ describe("leave", () => {
   });
 
   it("only an admin can override, with a reason", async () => {
-    const { id } = await apply(c.alice, "2026-06-15");
+    const { id } = await apply(c.alice, workday(14));
     await set(c.managerA, id, "status = 'rejected', decision_note = 'No'");
     await expect(set(c.managerA, id, "status = 'approved', is_override = true")).rejects.toThrow(/Only an admin/);
     await expect(set(c.admin, id, "status = 'approved', is_override = true, decision_note = null")).rejects.toThrow(/override_note/);

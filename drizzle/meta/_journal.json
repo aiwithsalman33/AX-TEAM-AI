@@ -22,6 +22,34 @@
       "when": 1798267232695,
       "tag": "0002_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798268671333,
+      "tag": "0003_people_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798268673105,
+      "tag": "0004_attendance_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798268674711,
+      "tag": "0005_leave_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798268676858,
+      "tag": "0006_correction_breaks_default",
+      "breakpoints": true
     }
   ]
 }

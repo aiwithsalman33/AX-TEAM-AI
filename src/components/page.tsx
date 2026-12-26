@@ -1,0 +1,76 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+export function PageTitle({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-semibold">{title}</h1>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+    </div>
+  );
+}
+
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle><h2>{title}</h2></CardTitle>
+        {action}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+export const StatGrid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{children}</div>;
+
+export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+
+/** Scrolls sideways on a phone. */
+export function DataTable({ head, rows, empty }: { head: string[]; rows: { key: string; cells: ReactNode[] }[]; empty: string }) {
+  if (rows.length === 0) return <Empty>{empty}</Empty>;
+  return (
+    <Table>
+      <TableHeader><TableRow>{head.map((h, i) => <TableHead key={i}>{h || <span className="sr-only">Actions</span>}</TableHead>)}</TableRow></TableHeader>
+      <TableBody>
+        {rows.map((row) => <TableRow key={row.key}>{row.cells.map((cell, i) => <TableCell key={i}>{cell}</TableCell>)}</TableRow>)}
+      </TableBody>
+    </Table>
+  );
+}
+
+const TONES = {
+  good: "bg-emerald-100 text-emerald-900", warn: "bg-amber-100 text-amber-900", bad: "bg-red-100 text-red-900",
+  info: "bg-sky-100 text-sky-900", muted: "bg-muted text-muted-foreground",
+};
+export const Tag = ({ tone = "muted", children }: { tone?: keyof typeof TONES; children: ReactNode }) => <Badge className={TONES[tone]}>{children}</Badge>;
+
+const STATUS: Record<string, [string, keyof typeof TONES]> = {
+  working: ["Working", "good"], on_break: ["On break", "warn"], checked_out: ["Checked out", "muted"], not_checked_in: ["Not checked in", "muted"],
+  needs_correction: ["Needs correction", "bad"], on_leave: ["On leave", "info"],
+  pending: ["Pending", "warn"], approved: ["Approved", "good"], rejected: ["Rejected", "bad"], cancelled: ["Cancelled", "muted"],
+  todo: ["To do", "muted"], in_progress: ["In progress", "info"], completed: ["Completed", "good"],
+  low: ["Low", "muted"], medium: ["Medium", "info"], high: ["High", "warn"], urgent: ["Urgent", "bad"],
+};
+export function StatusTag({ value }: { value: string }) {
+  const [label, tone] = STATUS[value] ?? [value, "muted"];
+  return <Tag tone={tone}>{label}</Tag>;
+}
+
+export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium underline-offset-4 hover:underline">{children}</Link>;

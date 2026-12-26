@@ -1,0 +1,43 @@
+"use client";
+
+import { type FormEvent, useState } from "react";
+import { Field } from "@/components/fields";
+import { Button } from "@/components/ui/button";
+
+export function LoginForm() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setPending(true);
+    setError(null);
+    const response = await fetch("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
+    }).catch(() => null);
+    if (response?.ok) {
+      // A full load, so no page cached for another user survives.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/");
+      return;
+    }
+    const body = (await response?.json().catch(() => null)) as { message?: string } | null;
+    setPending(false);
+    if (!response || response.status >= 500) setError("Signing in is not possible right now. Please try again.");
+    else if (response.status === 429) setError(body?.message ?? "Too many attempts. Please wait and try again.");
+    else if (response.status === 403) setError(body?.message ?? "You cannot sign in.");
+    else setError("The email or password is not correct.");
+  }
+
+  return (
+    <form onSubmit={onSubmit} method="post" className="grid gap-4">
+      <Field label="Email" name="email" type="email" autoComplete="username" required />
+      <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button type="submit" size="lg" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</Button>
+    </form>
+  );
+}

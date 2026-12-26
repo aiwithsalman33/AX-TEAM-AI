@@ -16,8 +16,9 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit --passWithNoTests",
     "test:db": "vitest run --project db",
+    "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx --env-file=.env scripts/migrate.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -28,11 +29,18 @@
   },
   "dependencies": {
     "better-auth": "1.7.32",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
     "drizzle-orm": "0.45.4",
+    "lucide-react": "1.96.0",
     "next": "16.5.3",
     "pg": "8.23.1",
+    "radix-ui": "1.10.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "shadcn": "4.24.1",
+    "sonner": "2.0.8",
+    "tw-animate-css": "1.5.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

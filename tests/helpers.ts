@@ -9,7 +9,11 @@ export const app = pool("app_user");
 export const auth = pool("app_auth");
 export const backup = pool("app_backup");
 
-export const closePools = () => Promise.all([owner.end(), app.end(), auth.end(), backup.end()]);
+export const closePools = () => {
+  // The pools that the app opened for itself, if the test used its code.
+  const own = globalThis as unknown as Partial<Record<"appDb" | "authDb", { $client: Pool }>>;
+  return Promise.all([owner, app, auth, backup, own.appDb?.$client, own.authDb?.$client].map((p) => p?.end()));
+};
 
 /** Runs as app_user with the given user set, then commits. */
 export async function as<T>(userId: string | null, run: (c: PoolClient) => Promise<T>): Promise<T> {
@@ -38,7 +42,7 @@ export async function createUser(role: Role, teamId: string | null = null): Prom
   const email = `${id}@example.test`;
   await owner.query(`insert into auth."user" (id, name, email) values ($1, $2, $3)`, [id, role, email]);
   await owner.query(
-    `insert into profiles (user_id, role, team_id, name, email, joining_date) values ($1, $2, $3, $4, $5, '2026-01-01')`,
+    `insert into profiles (user_id, role, team_id, name, email, joining_date, created_at) values ($1, $2, $3, $4, $5, '2026-01-01', '2026-01-01')`,
     [id, role, teamId, role, email],
   );
   return id;
@@ -67,3 +71,11 @@ export async function createCompany() {
 }
 
 export type Company = Awaited<ReturnType<typeof createCompany>>;
+
+/** A Monday-to-Friday date at least two weeks ahead; n counts workdays from there. */
+export function workday(n: number): string {
+  const monday = new Date(Date.now() + 14 * 86_400_000);
+  monday.setUTCDate(monday.getUTCDate() + ((8 - (monday.getUTCDay() || 7)) % 7));
+  monday.setUTCDate(monday.getUTCDate() + Math.floor(n / 5) * 7 + (n % 5));
+  return monday.toISOString().slice(0, 10);
+}
