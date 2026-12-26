@@ -1,9 +1,6 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		-Server
-	}
+	header -Server
 	request_body {
 		max_size 2MB
 	}

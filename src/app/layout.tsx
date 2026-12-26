@@ -16,7 +16,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await connection(); // every page carries a fresh security nonce
   return (
     <html lang="en">
-      <body className="bg-muted/40 font-sans antialiased">
+      <body className="bg-muted font-sans antialiased">
         {children}
         <Toaster position="top-center" />
       </body>

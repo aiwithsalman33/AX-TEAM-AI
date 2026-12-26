@@ -174,7 +174,9 @@ describe("accounts", () => {
 
   it("the last active admin cannot be removed", async () => {
     // Other test files create admins too, so this runs in a transaction that is rolled back.
+    // The lock keeps them from adding one between the two updates, which would make both succeed.
     const attempt = as(c.admin, async (client) => {
+      await client.query("lock table profiles in share row exclusive mode");
       await client.query("update profiles set deactivated_at = now() where role = 'admin' and user_id <> $1", [c.admin]);
       await client.query("update profiles set deactivated_at = now() where user_id = $1", [c.admin]);
     });

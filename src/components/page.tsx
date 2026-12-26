@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -8,8 +9,8 @@ export function PageTitle({ title, description, children }: { title: string; des
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
@@ -28,12 +29,15 @@ export function Section({ title, action, children }: { title: string; action?: R
   );
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+export function Stat({ label, value, hint, icon: Icon }: { label: string; value: ReactNode; hint?: string; icon?: LucideIcon }) {
   return (
-    <div className="rounded-xl border bg-card p-4">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    <div className="flex items-start justify-between gap-2 rounded-2xl border bg-card p-4 shadow-sm shadow-primary/5">
+      <div className="min-w-0">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      {Icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary max-sm:hidden"><Icon className="size-5" aria-hidden /></span>}
     </div>
   );
 }
@@ -57,7 +61,7 @@ export function DataTable({ head, rows, empty }: { head: string[]; rows: { key: 
 
 const TONES = {
   good: "bg-emerald-100 text-emerald-900", warn: "bg-amber-100 text-amber-900", bad: "bg-red-100 text-red-900",
-  info: "bg-sky-100 text-sky-900", muted: "bg-muted text-muted-foreground",
+  info: "bg-violet-100 text-violet-900", muted: "bg-slate-100 text-slate-700",
 };
 export const Tag = ({ tone = "muted", children }: { tone?: keyof typeof TONES; children: ReactNode }) => <Badge className={TONES[tone]}>{children}</Badge>;
 
@@ -73,4 +77,4 @@ export function StatusTag({ value }: { value: string }) {
   return <Tag tone={tone}>{label}</Tag>;
 }
 
-export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium underline-offset-4 hover:underline">{children}</Link>;
+export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium text-accent-foreground underline-offset-4 hover:underline">{children}</Link>;

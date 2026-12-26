@@ -1,9 +1,11 @@
+import { AlarmClock, CalendarDays, CalendarRange, ListTodo } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Empty, PageTitle, Section, Stat, StatGrid, StatusTag, Tag, TextLink } from "@/components/page";
 import { withUser } from "@/db/client";
 import { ClockCard } from "@/features/attendance/clock-card";
+import { loadSettings } from "@/features/settings/service";
 import { attendanceDays, clock, flagStaleSessions, openSession, sessionsBetween } from "@/features/attendance/service";
-import { sessionStatus, sessionTotals } from "@/features/attendance/summary";
+import { sessionStatus, sessionTotals, shiftFor, shiftLengthMs } from "@/features/attendance/summary";
 import { SessionTable } from "@/features/attendance/views";
 import { isOverdue, myTasks } from "@/features/tasks/service";
 import { requireUser } from "@/lib/session";
@@ -21,7 +23,8 @@ export default async function EmployeeHome() {
     const sessions = await sessionsBetween(tx, today, today, user.id);
     // A session that began before midnight is still today's work.
     if (open && open.workDate !== today) sessions.unshift({ ...open, userId: user.id });
-    return { now, timezone, today, week, month, days, open, sessions, tasks: (await myTasks(tx, user.id)).filter((t) => t.status !== "completed") };
+    const shift = shiftFor(today, (await loadSettings(tx)).shifts);
+    return { shiftMs: shift ? shiftLengthMs(shift) : 0, now, timezone, today, week, month, days, open, sessions, tasks: (await myTasks(tx, user.id)).filter((t) => t.status !== "completed") };
   });
   const { now, timezone, today, open, sessions } = data;
   const latest = sessions.at(-1);
@@ -44,14 +47,15 @@ export default async function EmployeeHome() {
         </div>
       )}
       <ClockCard
+        shiftMs={data.shiftMs}
         status={open ? sessionStatus(open) : latest?.checkOutAt ? "checked_out" : "not_checked_in"}
         workedMs={totals.reduce((n, t) => n + t.workedMs, 0)} breakMs={totals.reduce((n, t) => n + t.breakMs, 0)} loadedAt={now.toISOString()}
       />
       <StatGrid>
-        <Stat label="This week" value={formatDuration(week.ms)} hint={`${week.present} day(s) present`} />
-        <Stat label="This month" value={formatDuration(month.ms)} hint={`${month.present} day(s) present`} />
-        <Stat label="Late this month" value={month.late} />
-        <Stat label="Open tasks" value={data.tasks.length} />
+        <Stat icon={CalendarDays} label="This week" value={formatDuration(week.ms)} hint={`${week.present} day(s) present`} />
+        <Stat icon={CalendarRange} label="This month" value={formatDuration(month.ms)} hint={`${month.present} day(s) present`} />
+        <Stat icon={AlarmClock} label="Late this month" value={month.late} />
+        <Stat icon={ListTodo} label="Open tasks" value={data.tasks.length} />
       </StatGrid>
       <Section title="Today's sessions"><SessionTable sessions={sessions} timezone={timezone} now={now} empty="You have not checked in today." /></Section>
       <Section title="My open tasks" action={<TextLink href="/employee/tasks">All tasks</TextLink>}>

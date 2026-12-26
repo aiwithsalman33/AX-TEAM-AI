@@ -28,7 +28,7 @@ export default async function UsersPage() {
               p.name, p.email, <span key="r" className="capitalize">{p.role}</span>,
               p.role === "manager" ? managedTeamIds.map(teamName).filter(Boolean).join(", ") || <Tag key="t" tone="warn">No team</Tag> : (team ?? "–"), formatDate(p.joiningDate),
               p.deactivatedAt ? <Tag key="s">Deactivated</Tag> : p.mustChangePassword ? <Tag key="s" tone="warn">Temporary password</Tag> : <Tag key="s" tone="good">Active</Tag>,
-              <span key="a" className="flex gap-2">
+              <span key="a" className="flex min-w-44 flex-wrap gap-2">
                 <FormDialog trigger="Edit" title={`Edit ${p.name}`}><UserForm user={{ ...p, id: p.userId, managedTeamIds }} teams={options} today={today} /></FormDialog>
                 {p.deactivatedAt
                   ? <ActionButton action={setActiveAction} values={{ id: p.userId, active: "on" }} variant="outline" size="sm">Reactivate</ActionButton>

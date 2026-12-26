@@ -137,7 +137,7 @@ export async function LeaveCalendar({ user, month }: { user: CurrentUser; month:
           return (
             <li key={date} style={i === 0 ? { gridColumnStart: `var(--start)`, ["--start" as string]: isoWeekday(date) } : undefined} className={`min-h-16 rounded-lg border p-1.5 text-xs ${away.length === 0 ? "max-sm:hidden" : ""} ${i === 0 ? "max-sm:![grid-column-start:auto]" : ""}`}>
               <span className="text-muted-foreground"><span className="sm:hidden">{formatDate(date)}</span><span className="max-sm:hidden">{Number(date.slice(8))}</span></span>
-              {away.map((a, n) => <span key={n} className={`mt-1 block truncate rounded px-1 ${a.status === "approved" ? "bg-sky-100 text-sky-900" : "bg-amber-100 text-amber-900"}`}>{a.name}{a.amount === 0.5 && " (half)"}{a.status === "pending" && " (pending)"}</span>)}
+              {away.map((a, n) => <span key={n} className={`mt-1 block truncate rounded px-1 ${a.status === "approved" ? "bg-violet-200 text-violet-950" : "bg-amber-100 text-amber-900"}`}>{a.name}{a.amount === 0.5 && " (half)"}{a.status === "pending" && " (pending)"}</span>)}
             </li>
           );
         })}

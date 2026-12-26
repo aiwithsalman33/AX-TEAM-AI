@@ -1,6 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { Client } from "pg";
-import { url } from "./database";
+import { startSmtp } from "../smtp";
+import { SMTP_PORT, url } from "./database";
 
 test.describe.configure({ mode: "serial" });
 
@@ -13,6 +14,7 @@ const people = {
 const pages: Record<string, Page> = {};
 const problems: string[] = [];
 let db: Client;
+let smtp: Awaited<ReturnType<typeof startSmtp>>;
 
 async function open(browser: Browser, name: string, options = {}) {
   const page = await (await browser.newContext(options)).newPage();
@@ -40,9 +42,11 @@ async function firstSignIn(page: Page, email: string, temporary: string) {
 test.beforeAll(async () => {
   db = new Client({ connectionString: url("app_migrator") });
   await db.connect();
+  smtp = await startSmtp(SMTP_PORT);
 });
 test.afterAll(async () => {
   await db.end();
+  smtp.close();
   for (const page of Object.values(pages)) await page.context().close();
 });
 
@@ -209,6 +213,37 @@ test("nobody reaches other people's data by calling the server directly", async 
   // The same request works for the admin, so the replay itself is valid.
   await admin.request.post(sent.url(), { headers, data: body });
   expect(await departments()).toContain("Hacked!");
+});
+
+test("a forgotten password is reset by email", async ({ browser }) => {
+  const admin = pages.admin!;
+  await admin.goto("/admin/settings");
+  await admin.getByRole("button", { name: "Send test email" }).click();
+  await expect.poll(() => smtp.messages.some((m) => m.includes("Subject: Test email"))).toBe(true);
+
+  const page = await open(browser, "forgetful");
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Forgot your password?" }).click();
+  await page.getByLabel("Email").fill(people.omar.email);
+  await page.getByRole("button", { name: "Send link" }).click();
+  await expect(page.getByRole("status")).toContainText("a link is on its way");
+  const link = () => smtp.messages.map((m) => /http:\/\/localhost:3100\/reset-password\?token=\w+/.exec(m)?.[0]).find(Boolean);
+  await expect.poll(link).toBeTruthy();
+
+  await page.goto(link()!);
+  await page.getByLabel("New password", { exact: true }).fill("omars-other-password");
+  await page.getByLabel("Repeat the new password").fill("omars-other-password");
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/reset.png` });
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByRole("status")).toContainText("Your password is changed");
+  await pages.omar!.goto("/employee");
+  await expect(pages.omar!).toHaveURL(/login/); // signed out everywhere
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Email").fill(people.omar.email);
+  await page.getByLabel("Password").fill("omars-other-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/employee$/);
+  pages.omar = page;
 });
 
 test("deactivating a user signs them out at once", async () => {

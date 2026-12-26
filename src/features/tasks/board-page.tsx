@@ -44,13 +44,13 @@ export async function TaskBoardPage({ user, teamId }: { user: CurrentUser; teamI
         {COLUMNS.map(([status, title]) => {
           const column = items.filter((i) => i.task.status === status);
           return (
-            <section key={status} aria-label={title} className="grid content-start gap-3 rounded-xl bg-muted p-3">
+            <section key={status} aria-label={title} className="grid content-start gap-3 rounded-2xl border bg-accent/60 p-3">
               <h2 className="font-medium">{title} <span className="text-muted-foreground">({column.length})</span></h2>
               {column.length === 0 && <Empty>Nothing here.</Empty>}
               {column.map(({ task, team, assignee }) => {
                 const overdue = isOverdue(task, today);
                 return (
-                  <article key={task.id} className={cn("grid gap-2 rounded-lg border bg-card p-3", overdue && "border-red-400 bg-red-50")}>
+                  <article key={task.id} className={cn("grid gap-2 rounded-xl border bg-card p-4 shadow-sm shadow-primary/5", overdue && "border-red-400 bg-red-50")}>
                     <TextLink href={`/${user.role}/tasks/${task.id}`}>{task.title}</TextLink>
                     <div className="flex flex-wrap gap-1.5">
                       <StatusTag value={task.priority} />{task.type === "video_edit" && <Tag tone="info">Video edit</Tag>}{overdue && <Tag tone="bad">Overdue</Tag>}

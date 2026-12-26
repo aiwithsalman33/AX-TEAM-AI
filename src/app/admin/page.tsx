@@ -1,3 +1,4 @@
+import { Building2, Clock, Coffee, Laptop, LogOut, Network, Palmtree, Users } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { PageTitle, Section, Stat, StatGrid } from "@/components/page";
 import { withUser } from "@/db/client";
@@ -18,14 +19,14 @@ export default async function AdminDashboard() {
       <AutoRefresh />
       <PageTitle title="Dashboard" description="Updates every 30 seconds." />
       <StatGrid>
-        <Stat label="Departments" value={data.departments.length} />
-        <Stat label="Teams" value={data.teams.length} />
-        <Stat label="Staff" value={staff.length} hint={`${data.board.length} employee(s)`} />
-        <Stat label="On leave today" value={n("on_leave")} />
-        <Stat label="Working now" value={n("working")} />
-        <Stat label="On break" value={n("on_break")} />
-        <Stat label="Checked out" value={n("checked_out")} />
-        <Stat label="Not checked in" value={n("not_checked_in")} />
+        <Stat icon={Building2} label="Departments" value={data.departments.length} />
+        <Stat icon={Network} label="Teams" value={data.teams.length} />
+        <Stat icon={Users} label="Staff" value={staff.length} hint={`${data.board.length} employee(s)`} />
+        <Stat icon={Palmtree} label="On leave today" value={n("on_leave")} />
+        <Stat icon={Laptop} label="Working now" value={n("working")} />
+        <Stat icon={Coffee} label="On break" value={n("on_break")} />
+        <Stat icon={LogOut} label="Checked out" value={n("checked_out")} />
+        <Stat icon={Clock} label="Not checked in" value={n("not_checked_in")} />
       </StatGrid>
       <Section title="Live board"><LiveBoard rows={data.board} timezone={data.timezone} /></Section>
     </>

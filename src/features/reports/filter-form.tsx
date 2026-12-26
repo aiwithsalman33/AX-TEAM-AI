@@ -6,7 +6,7 @@ export function ReportFilterForm({ filter, error, departments, teams, kind }: {
   kind?: string; filter: ReportFilter; error?: string; departments?: { id: string; name: string }[]; teams?: { id: string; name: string; department: string }[];
 }) {
   return (
-    <form method="get" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
+    <form method="get" className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4">
       {kind && <input type="hidden" name="kind" value={kind} />}
       <Field label="From" name="from" type="date" defaultValue={filter.from} />
       <Field label="To" name="to" type="date" defaultValue={filter.to} />

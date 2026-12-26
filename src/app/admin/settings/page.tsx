@@ -5,8 +5,9 @@ import { DataTable, PageTitle, Section, Tag } from "@/components/page";
 import { withUser } from "@/db/client";
 import { clock } from "@/features/attendance/service";
 import { shiftFor } from "@/features/attendance/summary";
-import { addHolidayAction, deleteHolidayAction, deleteShiftAction, saveCompanyAction, saveLeaveTypeAction, saveShiftAction } from "@/features/settings/actions";
+import { addHolidayAction, deleteHolidayAction, deleteShiftAction, saveCompanyAction, saveLeaveTypeAction, saveShiftAction, sendTestEmailAction } from "@/features/settings/actions";
 import { loadSettings } from "@/features/settings/service";
+import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { formatDate } from "@/lib/time";
 
@@ -60,6 +61,13 @@ export default async function SettingsPage() {
           </ActionForm>
         </Section>
       </div>
+      <Section title="Email" action={mailEnabled() ? <Tag tone="good">On</Tag> : <Tag>Off</Tag>}>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          {mailEnabled()
+            ? <><p>Users can reset a forgotten password by email. A test goes to {user.email}.</p><ActionButton action={sendTestEmailAction} variant="outline" size="sm">Send test email</ActionButton></>
+            : <p>Set the SMTP values in the server&apos;s environment to let users reset forgotten passwords themselves. Until then, reset them under Users.</p>}
+        </div>
+      </Section>
       <Section title="Leave types" action={<FormDialog trigger="New leave type" title="New leave type" variant="default">{leaveForm()}</FormDialog>}>
         <DataTable
           head={["Name", "Days per year", "Notice", "Carry forward", "Certificate", "Status", ""]} empty="There are no leave types."

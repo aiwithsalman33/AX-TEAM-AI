@@ -4,6 +4,7 @@ Tasks, attendance and leave for a small company, with departments, teams and thr
 
 - [Try it on your computer](#try-it-on-your-computer)
 - [Install on a VPS](#install-on-a-vps)
+- [Install with Dokploy](#install-with-dokploy)
 - [Update and roll back](#update-and-roll-back)
 - [Back up and restore](#back-up-and-restore)
 - [Develop and test](#develop-and-test)
@@ -52,6 +53,21 @@ These steps are for Ubuntu 24.04 with at least 2 GB of memory. The build needs t
 8. Remove `ADMIN_PASSWORD` from `.env`. It is not used again.
 
 The database passwords are set when the database is first created. Changing them in `.env` later does not change them in the database.
+
+## Install with Dokploy
+
+Dokploy has its own proxy for domains and HTTPS, so this uses `docker-compose.prod.yml`, which leaves out Caddy.
+
+1. Point your domain's DNS A record at the Dokploy server.
+2. In your project, create a **Compose** service of type Docker Compose. Choose this repository and the branch `main`, and set the compose path to `./docker-compose.prod.yml`.
+3. Open **Environment** and paste your variables: the same ones as in `.env.example`, with `SITE_ADDRESS` set to your domain without `https://`. Keep **Create .env file** on.
+   For password reset by email, fill in the `SMTP_…` values. After deploying, test them under **Settings → Email** in the app.
+4. Under **Settings → Networking → Domains**, add the same domain: service `team-app`, port `3000`, HTTPS on, certificate Let's Encrypt.
+5. Deploy, sign in and change the password. Then remove `ADMIN_PASSWORD` from the environment.
+
+The database passwords are fixed at the first deployment. Do not use **Deploy with fresh volumes** or tick **Also delete its volumes**: both delete the database and the local backups.
+
+The service names differ in the commands below: use `team-app`, `team-db` and `team-backup`, and run them from the service's folder on the server with `-p <app name> -f docker-compose.prod.yml`.
 
 ## Update and roll back
 
@@ -149,5 +165,5 @@ Changing the database:
 - An employee who changes team takes their attendance and leave history to the new manager. Tasks stay with the old team.
 - Adding a holiday does not recalculate leave that was already requested.
 - Unused days are carried forward when the new leave year begins. Later changes to the old year need a balance adjustment by an admin.
-- There is no email. An admin resets forgotten passwords.
+- With the `SMTP_…` values set, users can reset a forgotten password by email, and **Settings → Email** sends a test. Without them, an admin resets passwords. No other emails are sent.
 - Not included: payroll, screen monitoring, GPS tracking, chat and a mobile app.

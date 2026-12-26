@@ -1,0 +1,107 @@
+# For Dokploy, which has its own proxy for the domain and HTTPS. Set the domain
+# in Dokploy to the service "team-app", port 3000. See the README.
+#
+# Service names are unique because Dokploy's shared network resolves them
+# across projects.
+
+x-service: &service
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  team-db:
+    <<: *service
+    build: docker/db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+      DB_AUTH_PASSWORD: ${DB_AUTH_PASSWORD:?}
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?}
+    volumes:
+      - db-data:/var/lib/postgresql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  team-migrate:
+    <<: *service
+    build: .
+    command: ["node", "dist/migrate.mjs"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: postgres://app_migrator:${DB_MIGRATOR_PASSWORD:?}@team-db:5432/app
+      ADMIN_NAME: ${ADMIN_NAME:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    networks: [internal]
+    cap_drop: [ALL]
+    read_only: true
+    depends_on:
+      team-db: { condition: service_healthy }
+    healthcheck: { disable: true }
+
+  team-app:
+    <<: *service
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://app_user:${DB_APP_PASSWORD:?}@team-db:5432/app
+      AUTH_DATABASE_URL: postgres://app_auth:${DB_AUTH_PASSWORD:?}@team-db:5432/app
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      BETTER_AUTH_URL: https://${SITE_ADDRESS:?}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    expose: ["3000"]
+    networks: [internal, default]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp", "/app/.next/cache:uid=1000,gid=1000"]
+    depends_on:
+      team-db: { condition: service_healthy }
+      team-migrate: { condition: service_completed_successfully }
+
+  team-backup:
+    <<: *service
+    build: docker/backup
+    restart: unless-stopped
+    environment:
+      PGHOST: team-db
+      PGDATABASE: app
+      PGUSER: app_backup
+      PGPASSWORD: ${DB_BACKUP_PASSWORD:?}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: ${BACKUP_S3_PROVIDER:-Other}
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      RCLONE_CONFIG_OFFSITE_REGION: ${BACKUP_S3_REGION:-}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG: /tmp/rclone.conf
+    volumes:
+      - backups:/backups
+    networks: [internal, default]
+    cap_drop: [ALL]
+    depends_on:
+      team-migrate: { condition: service_completed_successfully }
+
+networks:
+  default:
+  internal:
+    internal: true
+
+volumes:
+  db-data:
+  backups:

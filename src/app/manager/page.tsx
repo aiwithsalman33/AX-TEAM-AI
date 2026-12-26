@@ -1,3 +1,4 @@
+import { AlarmClock, Inbox, Laptop, Users } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DataTable, PageTitle, Section, Stat, StatGrid, TextLink } from "@/components/page";
 import { withUser } from "@/db/client";
@@ -20,10 +21,10 @@ export default async function ManagerDashboard() {
       <AutoRefresh />
       <PageTitle title="Dashboard" description="Updates every 30 seconds." />
       <StatGrid>
-        <Stat label="My teams" value={data.teams.length} hint={`${data.board.length} member(s)`} />
-        <Stat label="Working now" value={n("working")} hint={`${n("on_break")} on break`} />
-        <Stat label="Overdue tasks" value={data.tasks.filter((t) => isOverdue(t.task, data.today)).length} />
-        <Stat label="Waiting for you" value={data.pending + data.leave} hint={`${data.leave} leave, ${data.pending} attendance`} />
+        <Stat icon={Users} label="My teams" value={data.teams.length} hint={`${data.board.length} member(s)`} />
+        <Stat icon={Laptop} label="Working now" value={n("working")} hint={`${n("on_break")} on break`} />
+        <Stat icon={AlarmClock} label="Overdue tasks" value={data.tasks.filter((t) => isOverdue(t.task, data.today)).length} />
+        <Stat icon={Inbox} label="Waiting for you" value={data.pending + data.leave} hint={`${data.leave} leave, ${data.pending} attendance`} />
       </StatGrid>
       <Section title="Live board"><LiveBoard rows={data.board} timezone={data.timezone} /></Section>
       <Section title="My teams">

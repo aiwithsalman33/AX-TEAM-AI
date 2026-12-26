@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Section } from "@/components/page";
+import { Section, TextLink } from "@/components/page";
+import { mailEnabled } from "@/lib/mail";
 import { currentUser } from "@/lib/session";
 import { LoginForm } from "./login-form";
 
@@ -11,7 +12,7 @@ export default async function LoginPage() {
   return (
     <Section title="Sign in">
       <LoginForm />
-      <p className="mt-4 text-sm text-muted-foreground">Forgot your password? Ask your admin to reset it.</p>
+      <p className="mt-4 text-sm text-muted-foreground">{mailEnabled() ? <TextLink href="/forgot-password">Forgot your password?</TextLink> : "Forgot your password? Ask your admin to reset it."}</p>
     </Section>
   );
 }

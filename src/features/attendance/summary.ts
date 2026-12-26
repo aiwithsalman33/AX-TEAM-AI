@@ -31,6 +31,12 @@ export function sessionStatus(session: WorkSession): WorkStatus {
 export const shiftFor = (date: string, shifts: Shift[]): Shift | undefined =>
   shifts.filter((s) => s.effectiveFrom <= date).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
 
+/** From start to end, including breaks. A night shift ends on the next day. */
+export function shiftLengthMs({ startTime, endTime }: Pick<Shift, "startTime" | "endTime">): number {
+  const length = Date.parse(`1970-01-01T${endTime}Z`) - Date.parse(`1970-01-01T${startTime}Z`);
+  return length > 0 ? length : length + 86_400_000;
+}
+
 export type DayInput = {
   date: string;
   today: string;

@@ -32,17 +32,27 @@ const NEXT: Record<"working" | "on_break" | "idle", { action: Action; label: str
 };
 
 /** The timer is only a display. The server recalculates it from stored times on every load. */
-export function ClockCard({ status, workedMs, breakMs, loadedAt }: { status: WorkStatus; workedMs: number; breakMs: number; loadedAt: string }) {
+export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt }: { shiftMs: number; status: WorkStatus; workedMs: number; breakMs: number; loadedAt: string }) {
   const working = status === "working";
   const onBreak = status === "on_break";
   const elapsed = useElapsed(working || onBreak, `${loadedAt}${status}`);
   const next = NEXT[working ? "working" : onBreak ? "on_break" : "idle"];
+  const worked = workedMs + (working ? elapsed : 0);
+  const paused = breakMs + (onBreak ? elapsed : 0);
+  const progress = shiftMs > 0 ? Math.min(1, (worked + paused) / shiftMs) : 0;
   return (
-    <section aria-label="Work timer" className="grid justify-items-center gap-4 rounded-xl border bg-card p-6 text-center">
-      <StatusTag value={status} />
-      <div>
-        <p className="text-5xl font-semibold tabular-nums" role="timer" aria-label="Worked today">{clock(workedMs + (working ? elapsed : 0))}</p>
-        <p className="mt-1 text-sm text-muted-foreground">Worked today. Breaks: <span className="tabular-nums">{clock(breakMs + (onBreak ? elapsed : 0))}</span></p>
+    <section aria-label="Work timer" className="grid justify-items-center gap-5 rounded-3xl border bg-linear-to-b from-accent to-card p-6 text-center shadow-sm shadow-primary/5">
+      <div className="relative grid size-64 place-items-center">
+        <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" aria-hidden>
+          <circle cx="50" cy="50" r="46" pathLength={1} className="fill-card stroke-secondary" strokeWidth="6" />
+          {progress > 0 && <circle cx="50" cy="50" r="46" pathLength={1} strokeDasharray={`${progress} 1`} strokeLinecap="round" className={onBreak ? "fill-none stroke-amber-400" : "fill-none stroke-primary"} strokeWidth="6" />}
+        </svg>
+        <div className="relative grid justify-items-center gap-1.5">
+          <StatusTag value={status} />
+          <p className="text-4xl font-semibold tabular-nums" role="timer" aria-label="Worked today">{clock(worked)}</p>
+          <p className="text-xs text-muted-foreground">Worked today</p>
+          <p className="text-xs text-muted-foreground">Breaks <span className="tabular-nums">{clock(paused)}</span></p>
+        </div>
       </div>
       <div className="grid w-full max-w-xs gap-2">
         <ActionForm key={next.label} action={next.action} submit={next.label} size="lg" buttonClassName="h-14 w-full text-lg" className="grid gap-2" />

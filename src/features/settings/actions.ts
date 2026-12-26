@@ -2,6 +2,8 @@
 
 import { z } from "zod";
 import { userAction } from "@/lib/action";
+import { UserError } from "@/lib/errors";
+import { mailEnabled, sendMail } from "@/lib/mail";
 import { checkbox, date, id, optionalId, text, time } from "@/lib/validation";
 import * as settings from "./service";
 
@@ -67,3 +69,14 @@ export const saveLeaveTypeAction = userAction(
     return "Leave type saved.";
   },
 );
+
+export const sendTestEmailAction = userAction(["admin"], z.object({}), async ({ user }) => {
+  if (!mailEnabled()) throw new UserError("Email is not configured on the server.");
+  try {
+    await sendMail(user.email, "Test email", "Email works. Your team can now reset forgotten passwords.");
+  } catch (error) {
+    console.error("The test email could not be sent", error);
+    throw new UserError(`The mail server refused: ${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}`);
+  }
+  return `Sent to ${user.email}. Check the spam folder too.`;
+});

@@ -21,6 +21,11 @@ export function proxy(request: NextRequest) {
   headers.set("Content-Security-Policy", policy);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
+  // Not on localhost, where it would force HTTPS on every other local project.
+  const site = process.env.BETTER_AUTH_URL ?? "";
+  if (site.startsWith("https://") && new URL(site).hostname !== "localhost") {
+    response.headers.set("Strict-Transport-Security", "max-age=31536000");
+  }
   return response;
 }
 
