@@ -38,7 +38,13 @@ async function firstSignIn(page: Page, email: string, temporary: string) {
   await page.getByLabel("Repeat the new password").fill(PASSWORD);
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page).toHaveURL(/\/(admin|manager|employee)$/);
+  if (await tourSeen(email)) return;
+  await expect(page.getByRole("dialog", { name: "Tour" })).toContainText("Welcome to Ax team"); // by itself, once
+  await Promise.all([page.waitForResponse((r) => r.request().method() === "POST"), page.getByRole("button", { name: "Skip tour" }).click()]);
+  await expect(page.getByRole("dialog", { name: "Tour" })).toHaveCount(0);
+  expect(await tourSeen(email)).toBe(true);
 }
+const tourSeen = async (email: string) => (await db.query("select tour_done_at from profiles where email = $1", [email])).rows[0].tour_done_at !== null;
 
 test.beforeAll(async () => {
   db = new Client({ connectionString: url("app_migrator") });
@@ -58,13 +64,13 @@ test("admin sets up the company", async ({ browser }) => {
   await page.getByRole("button", { name: "New department" }).click();
   await page.getByLabel("Name").fill("Media");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("cell", { name: "Media" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Media" })).toBeVisible();
   for (const team of ["Video", "Design"]) {
     await page.getByRole("button", { name: "New team" }).click();
     await page.getByLabel("Name").fill(team);
     await page.getByLabel("Department").selectOption({ label: "Media" });
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("cell", { name: team, exact: true })).toBeVisible();
+    await expect(page.getByRole("article", { name: team, exact: true })).toBeVisible();
   }
   await page.goto("/admin/users");
   for (const [key, team] of [["manager", ""], ["priya", "Media: Video"], ["omar", "Media: Design"]] as const) {
@@ -88,7 +94,7 @@ test("admin sets up the company", async ({ browser }) => {
 test("employee works a day on a phone", async ({ browser }) => {
   const page = await open(browser, "priya", { viewport: { width: 375, height: 700 }, isMobile: true, hasTouch: true });
   await firstSignIn(page, people.priya.email, people.priya.temporary);
-  await expect(page.getByText("Not checked in", { exact: true })).toBeVisible(); // signing in does not check in
+  await expect(page.getByRole("region", { name: "Work timer" }).getByText("Not checked in", { exact: true })).toBeVisible(); // signing in does not check in
   await page.getByRole("button", { name: "Check in" }).dblclick();
   await expect(page.getByRole("button", { name: "Take break" })).toBeVisible();
   const { rows } = await db.query("select count(*)::int as n from work_sessions");
@@ -149,6 +155,71 @@ test("manager assigns a video edit, which needs a Drive link", async ({ browser 
   await expect(priya.getByRole("button", { name: "Reopen" })).toHaveCount(0);
 });
 
+test("a project is followed module by module, with stages and time", async () => {
+  const manager = pages.manager!;
+  await manager.goto("/manager/projects");
+  await manager.getByRole("button", { name: "New project" }).click();
+  await manager.getByLabel("Name").fill("Launch campaign");
+  await manager.getByRole("button", { name: "Create project" }).click();
+  await manager.getByRole("link", { name: /Launch campaign/ }).click();
+  await expect(manager.getByText("Day 1 of 7")).toBeVisible();
+  await manager.getByRole("button", { name: "Add module" }).click();
+  const dialog = manager.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Teaser");
+  await dialog.getByLabel("Assignee").selectOption({ label: "Priya Editor" });
+  await dialog.getByLabel("Stages (optional)").fill("Script\nRough cut\n\n");
+  await dialog.getByRole("button", { name: "Add module" }).click();
+  await expect(manager.getByText("0 of 1", { exact: true })).toBeVisible();
+  await expect(manager.getByText("0 of 2", { exact: true })).toBeVisible();
+
+  const priya = pages.priya!;
+  await priya.goto("/employee/tasks");
+  await priya.getByRole("button", { name: "Start" }).click();
+  await expect(priya.getByText(/, running/)).toBeVisible();
+  await priya.getByRole("link", { name: "Teaser" }).click();
+  await expect(priya).toHaveURL(/tasks\/[0-9a-f-]+$/);
+  await priya.getByRole("button", { name: "Mark completed" }).click();
+  await expect(priya.getByRole("alert").filter({ hasText: "Finish every stage" })).toBeVisible();
+  await priya.getByRole("button", { name: "Finish stage: Script" }).click();
+  await expect(priya.getByText(/Done by Priya Editor/)).toHaveCount(1);
+
+  await db.query("update task_time_entries set started_at = started_at - interval '3 hours' where ended_at is null");
+  await manager.goto("/manager");
+  const row = manager.getByRole("row", { name: /Priya Editor/ });
+  await expect(row).toContainText("3h 00mTeaser (running)");
+  await manager.goto("/manager/reports?kind=time");
+  await expect(manager.getByRole("row", { name: /Launch campaign/ })).toContainText("Teaser");
+
+  await priya.getByRole("button", { name: "Pause" }).click();
+  await expect(priya.getByRole("button", { name: "Continue" })).toBeVisible();
+  await priya.getByRole("button", { name: "Finish stage: Rough cut" }).click();
+  await expect(priya.getByText(/Done by Priya Editor/)).toHaveCount(2);
+  await priya.getByRole("button", { name: "Mark completed" }).click();
+  await expect(priya.getByRole("button", { name: "Mark completed" })).toHaveCount(0);
+  await priya.goto("/employee/projects");
+  await expect(priya.getByText("1 of 1 modules done")).toBeVisible();
+});
+
+test("the theme and the tour can be chosen again", async () => {
+  const page = pages.manager!;
+  const dark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+  await page.goto("/settings");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  expect(await dark()).toBe(true);
+  await page.goto("/manager");
+  expect(await dark()).toBe(true);
+  await page.getByRole("button", { name: "Switch between light and dark theme" }).click();
+  await page.reload();
+  expect(await dark()).toBe(false);
+  await page.goto("/guide");
+  await page.getByRole("link", { name: "Take the tour" }).click();
+  const tour = page.getByRole("dialog", { name: "Tour" });
+  while (await tour.getByRole("button", { name: "Next" }).isVisible().catch(() => false) || !(await tour.getByRole("button", { name: "Finish" }).isVisible())) await tour.getByRole("button", { name: "Next" }).click();
+  await tour.getByRole("button", { name: "Finish" }).click();
+  await expect(tour).toHaveCount(0);
+  await expect(page).toHaveURL(/\/manager$/);
+});
+
 test("leave is requested, approved and deducted", async () => {
   const day = new Date(Date.now() + 14 * 86_400_000);
   while (day.getUTCDay() !== 3) day.setUTCDate(day.getUTCDate() + 1);
@@ -162,12 +233,19 @@ test("leave is requested, approved and deducted", async () => {
   await expect(priya.getByText("This request uses 1 day(s)")).toBeVisible();
   await priya.getByLabel("Reason").fill("Family event");
   await priya.getByRole("button", { name: "Send request" }).click();
+  await expect(priya.getByText("An email was sent to Meera Manager.")).toBeVisible();
   await expect(priya.getByRole("cell", { name: "Pending" })).toBeVisible();
+  const mailed = (to: string, subject: string) => expect.poll(() => smtp.messages.some((m) => m.includes(`To: ${to}`) && m.includes(`Subject: ${subject}`))).toBe(true);
+  await mailed(people.manager.email, "Leave request from Priya Editor");
 
   const manager = pages.manager!;
-  await manager.goto("/manager/leave");
+  await manager.goto("/leave"); // the link in the email
+  await expect(manager).toHaveURL(/\/manager\/leave$/);
+  await expect(manager.getByRole("link", { name: /^Leave waiting: 1/ })).toBeVisible();
   await manager.getByRole("button", { name: "Approve" }).click();
   await expect(manager.getByText("No requests are waiting.")).toBeVisible();
+  await expect(manager.getByRole("link", { name: /waiting:/ })).toHaveCount(0);
+  await mailed(people.priya.email, "Your leave: approved");
   await priya.reload();
   await expect(priya.getByRole("cell", { name: "Approved" })).toBeVisible();
   const { rows } = await db.query("select sum(amount)::float as n from leave_ledger where kind = 'leave_debit'");
@@ -228,10 +306,10 @@ test("nobody reaches other people's data by calling the server directly", async 
   await expect(omar.getByText("Page not found")).toBeVisible();
 
   expect((await request.get("/api/reports/attendance")).status()).toBe(401);
-  for (const kind of ["attendance", "tasks", "leave"]) {
+  for (const kind of ["attendance", "tasks", "time", "leave"]) {
     const response = await omar.request.get(`/api/reports/${kind}`);
     expect(response.status()).toBe(200);
-    expect(await response.text()).not.toMatch(/Priya|launch reel/);
+    expect(await response.text()).not.toMatch(/Priya|launch reel|Teaser/);
   }
   expect(await (await pages.manager!.request.get("/api/reports/attendance")).text()).not.toContain("Omar");
 
@@ -244,7 +322,7 @@ test("nobody reaches other people's data by calling the server directly", async 
     admin.waitForRequest((r) => r.method() === "POST" && "next-action" in r.headers()),
     admin.getByRole("button", { name: "Save" }).click(),
   ]);
-  await expect(admin.getByRole("cell", { name: "Finance" })).toBeVisible();
+  await expect(admin.getByRole("heading", { name: "Finance" })).toBeVisible();
   const headers = Object.fromEntries(Object.entries(sent.headers()).filter(([k]) => !["cookie", "content-length", "host"].includes(k)));
   const body = Buffer.from(sent.postDataBuffer()!.toString("latin1").replace("Finance", "Hacked!"), "latin1");
   const departments = async () => (await db.query("select name from departments order by name")).rows.map((r) => r.name);
@@ -306,7 +384,7 @@ test("an admin chooses a password, and the new user gets a welcome email", async
   await admin.getByRole("button", { name: "New user" }).click();
   await admin.getByLabel("Name").fill("Devi Direct");
   await admin.getByLabel("Email").fill(email);
-  await admin.getByLabel("Team").selectOption({ index: 1 });
+  await admin.getByLabel("Team", { exact: true }).selectOption({ index: 1 });
   await admin.getByLabel("Password (optional)").fill("picked-by-admin");
   if (process.env.SCREENSHOTS) await admin.screenshot({ path: `${process.env.SCREENSHOTS}/new-user.png` });
   await admin.getByRole("button", { name: "Create user" }).click();
@@ -335,6 +413,24 @@ test("an admin chooses a password, and the new user gets a welcome email", async
   await expect(admin.getByRole("row", { name: /Devi Direct/ })).toHaveCount(0);
   await pages.devi!.goto("/employee");
   await expect(pages.devi!).toHaveURL(/login/);
+});
+
+test("a manager invites a team member", async ({ browser }) => {
+  const manager = pages.manager!;
+  const email = "ivan@example.test";
+  await manager.goto("/manager/team");
+  await manager.getByRole("button", { name: "Invite member" }).click();
+  await manager.getByLabel("Name").fill("Ivan Invited");
+  await manager.getByLabel("Email").fill(email);
+  await expect(manager.getByLabel("Team", { exact: true }).getByRole("option")).toHaveText(["Media: Video"]);
+  if (process.env.SCREENSHOTS) await manager.screenshot({ path: `${process.env.SCREENSHOTS}/invite.png` });
+  await manager.getByRole("button", { name: "Send invite" }).click();
+  const toast = manager.getByText("Ivan Invited was added to your team.");
+  const temporary = (await toast.innerText()).split("password: ")[1]!.trim();
+  await expect(manager.getByRole("link", { name: "Ivan Invited" })).toBeVisible();
+  await expect.poll(() => smtp.messages.some((m) => m.includes(`To: ${email}`) && m.includes(temporary))).toBe(true);
+  await firstSignIn(await open(browser, "ivan"), email, temporary);
+  await expect(pages.ivan!).toHaveURL(/\/employee$/);
 });
 
 test("a forgotten password is reset by email", async ({ browser }) => {
@@ -381,9 +477,9 @@ test("deactivating a user signs them out at once", async () => {
 
 test("every page opens for its role without errors", async () => {
   const routes = {
-    admin: ["", "/organisation", "/users", "/attendance", "/leave", "/tasks", "/reports", "/reports?kind=tasks", "/reports?kind=leave", "/settings", "/audit"],
-    manager: ["", "/team", "/my-work", "/attendance", "/leave", "/tasks", "/reports"],
-    priya: ["", "/attendance", "/leave", "/tasks", "/reports"],
+    admin: ["", "/organisation", "/organisation?view=managers", "/projects", "/users", "/attendance", "/leave", "/tasks", "/reports", "/reports?kind=tasks", "/reports?kind=leave", "/reports?kind=time", "/settings", "/audit"],
+    manager: ["", "/team", "/projects", "/my-work", "/attendance", "/leave", "/tasks", "/reports"],
+    priya: ["", "/projects", "/attendance", "/leave", "/tasks", "/reports"],
   };
   for (const [who, paths] of Object.entries(routes)) {
     const page = pages[who]!;
@@ -398,8 +494,13 @@ test("every page opens for its role without errors", async () => {
       await expect(page.getByText("could not be loaded")).toHaveCount(0);
       if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/${who}${path.replaceAll(/[/?=]/g, "-")}.png`, fullPage: true });
     }
-    await page.goto("/profile");
-    await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+    await page.goto("/profile"); // the old address
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await page.goto("/guide");
+    for (const image of await page.locator("main img").all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect.poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    }
   }
   const headers = (await pages.admin!.request.get("/login")).headers();
   expect(headers["content-security-policy"]).toContain("'nonce-");

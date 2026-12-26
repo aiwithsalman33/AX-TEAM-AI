@@ -1,6 +1,5 @@
 import { Clock, Coffee, Inbox, Laptop, LogOut, Network, Palmtree, Users } from "lucide-react";
-import { AutoRefresh } from "@/components/auto-refresh";
-import { DataTable, Section, Stat, StatGrid, TextLink } from "@/components/page";
+import { DataTable, Notice, PageTitle, Section, Stat, StatGrid, TextLink } from "@/components/page";
 import { withUser } from "@/db/client";
 import { corrections, liveBoard } from "@/features/attendance/service";
 import { CorrectionList, LiveBoard } from "@/features/attendance/views";
@@ -23,18 +22,13 @@ export default async function AdminDashboard() {
   const count = (rows: typeof board, ...statuses: string[]) => rows.filter((r) => statuses.includes(r.status)).length;
   return (
     <>
-      <AutoRefresh />
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-linear-to-r from-violet-700 to-violet-500 px-6 py-7 text-white shadow-sm">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Hello, {user.name}</h1>
-          <p className="mt-1 text-sm text-violet-100">{formatDate(today)}. This page updates every 30 seconds.</p>
-        </div>
-        <p className="text-right"><span className="text-3xl font-semibold tabular-nums">{count(board, "working", "on_break")} of {board.length}</span><span className="block text-sm text-violet-100">people at work now</span></p>
-      </div>
+      <PageTitle title={`Hello, ${user.name}`} description={`${formatDate(today)}. ${count(board, "working", "on_break")} of ${board.length} people are at work now.`}>
+        <TextLink href="/admin/organisation">Departments and teams</TextLink>
+      </PageTitle>
       {signups.length > 0 && (
-        <p className="rounded-2xl border border-primary/30 bg-accent px-4 py-3 text-sm">
-          {signups.length === 1 ? "1 person is" : `${signups.length} people are`} waiting for approval. <TextLink href="/admin/users">Review</TextLink>
-        </p>
+        <Notice>
+          <span>{signups.length === 1 ? "1 person is" : `${signups.length} people are`} waiting for approval.</span> <TextLink href="/admin/users">Review</TextLink>
+        </Notice>
       )}
       <StatGrid>
         <Stat icon={Laptop} label="Working" value={count(board, "working")} tone="green" />
@@ -46,9 +40,10 @@ export default async function AdminDashboard() {
         <Stat icon={Users} label="People" value={board.length} hint={`${board.filter((r) => r.role === "manager").length} manager(s)`} />
         <Stat icon={Network} label="Teams" value={teams.length} hint={`${data.departments.length} department(s)`} />
       </StatGrid>
+      <Section title="Everyone today" action={<TextLink href="/admin/attendance">All attendance</TextLink>}><LiveBoard rows={board} timezone={timezone} base="/admin/users" /></Section>
       <Section title="Leave requests" action={<TextLink href="/admin/leave">All leave</TextLink>}><LeaveDecisions items={leave} isAdmin base="/admin/users" /></Section>
       {pending.length > 0 && <Section title="Attendance corrections"><CorrectionList items={pending} timezone={timezone} mode="decide" /></Section>}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Away in the next 7 days"><AwayList items={data.away} today={today} base="/admin/users" /></Section>
         <Section title="Departments today" action={<TextLink href="/admin/organisation">Manage</TextLink>}>
           <DataTable head={["Department", "Teams", "People", "At work", "On leave"]} empty="There are no departments yet." rows={data.departments.map((d) => {
@@ -58,7 +53,6 @@ export default async function AdminDashboard() {
           })} />
         </Section>
       </div>
-      <Section title="Everyone today" action={<TextLink href="/admin/attendance">All attendance</TextLink>}><LiveBoard rows={board} timezone={timezone} base="/admin/users" /></Section>
     </>
   );
 }

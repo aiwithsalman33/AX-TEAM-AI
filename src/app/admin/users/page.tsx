@@ -7,7 +7,7 @@ import { deleteUserAction, rejectSignupAction, setActiveAction } from "@/feature
 import { listSignups, listTeams, listUsers } from "@/features/people/service";
 import { SetPasswordForm, UserForm } from "@/features/people/user-form";
 import { requireUser } from "@/lib/session";
-import { formatDate, formatDateTime } from "@/lib/time";
+import { formatDateTime } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Users" };
 
@@ -38,24 +38,24 @@ export default async function UsersPage() {
       )}
       <Section title={`${users.filter((u) => !u.profile.deactivatedAt).length} active`}>
         <DataTable
-          head={["Name", "Phone", "Role", "Team", "Joined", "Status", ""]} empty="There are no users."
+          head={["Name", "Role and team", "Status", ""]} empty="There are no users."
           rows={users.map(({ profile: p, team, managedTeamIds }) => ({
             key: p.userId,
             cells: [
-              <Person key="n" name={p.name} detail={p.email} href={`/admin/users/${p.userId}`} />, p.phone ?? "–", <span key="r" className="capitalize">{p.role}</span>,
-              p.role === "manager" ? managedTeamIds.map(teamName).filter(Boolean).join(", ") || <Tag key="t" tone="warn">No team</Tag> : (team ?? "–"), formatDate(p.joiningDate),
+              <Person key="n" name={p.name} detail={p.email} href={`/admin/users/${p.userId}`} />,
+              <span key="r" className="block max-w-56 whitespace-normal"><span className="capitalize">{p.role}</span><span className="block text-xs text-muted-foreground">{p.role === "manager" ? managedTeamIds.map(teamName).filter(Boolean).join(", ") || "No team yet" : team}</span></span>,
               p.deactivatedAt ? <Tag key="s">Deactivated</Tag> : p.mustChangePassword ? <Tag key="s" tone="warn">Temporary password</Tag> : <Tag key="s" tone="good">Active</Tag>,
-              <span key="a" className="flex w-44 flex-wrap gap-2">
+              <span key="a" className="flex justify-end gap-1">
                 <FormDialog trigger="Edit" title={`Edit ${p.name}`}><UserForm user={{ ...p, id: p.userId, managedTeamIds }} teams={options} today={today} /></FormDialog>
                 {p.deactivatedAt
                   ? <ActionButton action={setActiveAction} values={{ id: p.userId, active: "on" }} variant="outline" size="sm">Reactivate</ActionButton>
                   : (
                     <>
-                      <FormDialog trigger="Set password" title={`Set the password of ${p.name}`}><SetPasswordForm id={p.userId} /></FormDialog>
-                      {p.userId !== user.id && <ActionButton action={setActiveAction} values={{ id: p.userId }} variant="outline" size="sm" confirm={`Deactivate ${p.name}? This signs them out immediately.`}>Deactivate</ActionButton>}
+                      <FormDialog trigger="Set password" variant="ghost" title={`Set the password of ${p.name}`}><SetPasswordForm id={p.userId} /></FormDialog>
+                      {p.userId !== user.id && <ActionButton action={setActiveAction} values={{ id: p.userId }} variant="ghost" size="sm" confirm={`Deactivate ${p.name}? This signs them out immediately.`}>Deactivate</ActionButton>}
                     </>
                   )}
-                {p.userId !== user.id && <ActionButton action={deleteUserAction} values={{ id: p.userId }} variant="destructive" size="sm" confirm={`Delete ${p.name} for good? This cannot be undone. It only works for users without attendance, leave or task records.`}>Delete</ActionButton>}
+                {p.userId !== user.id && <ActionButton action={deleteUserAction} values={{ id: p.userId }} variant="ghost" size="sm" buttonClassName="text-destructive hover:text-destructive" confirm={`Delete ${p.name} for good? This cannot be undone. It only works for users without attendance, leave or task records.`}>Delete</ActionButton>}
               </span>,
             ],
           }))}

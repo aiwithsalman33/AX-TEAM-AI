@@ -21,6 +21,7 @@ const CONSTRAINTS: Record<string, string> = {
   profiles_team_matches_role: "An employee needs a team. Admins and managers do not belong to one.",
   holidays_date_unique: "There is already a holiday on this date.",
   leave_types_name_unique: "A leave type with this name already exists.",
+  projects_dates: "The due date must not be before the start date.",
   shift_settings_times: "The start and end time must differ.",
 };
 

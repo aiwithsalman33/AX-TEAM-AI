@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, date, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { profiles, teams } from "./people";
 import { driveUrl } from "./shared";
 
@@ -7,11 +7,34 @@ export const taskType = pgEnum("task_type", ["general", "video_edit"]);
 export const taskPriority = pgEnum("task_priority", ["low", "medium", "high", "urgent"]);
 export const taskStatus = pgEnum("task_status", ["todo", "in_progress", "completed"]);
 
+/** A larger piece of work of one team. Its modules are tasks. */
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    teamId: uuid().notNull().references(() => teams.id),
+    name: text().notNull(),
+    description: text(),
+    startDate: date().notNull(),
+    dueDate: date().notNull(),
+    createdBy: uuid().notNull().references(() => profiles.userId),
+    archivedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index().on(t.teamId),
+    check("projects_name_not_blank", sql`btrim(${t.name}) <> ''`),
+    check("projects_dates", sql`${t.dueDate} >= ${t.startDate}`),
+  ],
+);
+
 export const tasks = pgTable(
   "tasks",
   {
     id: uuid().primaryKey().defaultRandom(),
     teamId: uuid().notNull().references(() => teams.id),
+    /** Set when the task is a module of a project. */
+    projectId: uuid().references(() => projects.id),
     assigneeId: uuid().references(() => profiles.userId),
     title: text().notNull(),
     description: text(),
@@ -27,7 +50,42 @@ export const tasks = pgTable(
   (t) => [
     index().on(t.teamId, t.status),
     index().on(t.assigneeId, t.status),
+    index().on(t.projectId),
     check("tasks_title_not_blank", sql`btrim(${t.title}) <> ''`),
+  ],
+);
+
+/** The stages of a task, done one after another or in any order. */
+export const taskStages = pgTable(
+  "task_stages",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    taskId: uuid().notNull().references(() => tasks.id),
+    title: text().notNull(),
+    position: integer().notNull().default(0),
+    doneAt: timestamp({ withTimezone: true }),
+    doneBy: uuid().references(() => profiles.userId),
+    createdBy: uuid().notNull().references(() => profiles.userId),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.taskId, t.position), check("task_stages_title_not_blank", sql`btrim(${t.title}) <> ''`)],
+);
+
+/** Time worked on a task. Only database functions write here. */
+export const taskTimeEntries = pgTable(
+  "task_time_entries",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid().notNull().references(() => profiles.userId),
+    taskId: uuid().notNull().references(() => tasks.id),
+    startedAt: timestamp({ withTimezone: true }).notNull(),
+    endedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("task_time_entries_one_running").on(t.userId).where(sql`${t.endedAt} is null`),
+    index().on(t.userId, t.startedAt),
+    index().on(t.taskId),
+    check("task_time_entries_order", sql`${t.endedAt} >= ${t.startedAt}`),
   ],
 );
 

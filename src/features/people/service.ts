@@ -42,6 +42,14 @@ export async function createUser(tx: Tx, input: UserInput & { password?: string 
   return { id, password };
 }
 
+/** For a manager. The database only accepts their own teams, and always makes an employee. */
+export async function inviteMember(tx: Tx, input: Pick<UserInput, "name" | "email" | "phone" | "joiningDate"> & { teamId: string }) {
+  const password = temporaryPassword();
+  const { rows } = await tx.execute<{ id: string }>(sql`select app.invite_member(
+    ${input.name}, ${input.email}, ${await hashPassword(password)}, ${input.teamId}::uuid, ${input.phone ?? null}, ${input.joiningDate}::date) as id`);
+  return { id: rows[0]!.id, password };
+}
+
 export async function updateUser(tx: Tx, id: string, input: UserInput) {
   const [before] = await tx.select().from(profiles).where(eq(profiles.userId, id));
   if (!before) throw new UserError("User not found.");
@@ -70,6 +78,10 @@ export async function deleteUser(tx: Tx, id: string) {
 
 export async function updateOwnProfile(tx: Tx, userId: string, input: { name: string; phone?: string }) {
   await tx.update(profiles).set({ name: input.name, phone: input.phone ?? null }).where(eq(profiles.userId, userId));
+}
+
+export async function finishTour(tx: Tx, userId: string) {
+  await tx.update(profiles).set({ tourDoneAt: sql`now()` }).where(eq(profiles.userId, userId));
 }
 
 export async function listUsers(tx: Tx) {

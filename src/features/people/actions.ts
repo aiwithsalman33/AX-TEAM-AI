@@ -25,6 +25,13 @@ export const createUserAction = userAction(["admin"], userFields.extend({ passwo
   return async () => `${input.name} was created. ${await welcome({ ...input, teams, temporaryPassword: password })} Temporary password: ${password}`;
 });
 
+export const inviteMemberAction = userAction(["manager"], userFields.pick({ name: true, email: true, phone: true, joiningDate: true }).extend({ teamId: id }), async ({ tx }, input) => {
+  const { password } = await people.inviteMember(tx, input);
+  const member = { ...input, role: "employee" as const, managedTeamIds: [] };
+  const teams = await people.teamNames(tx, member);
+  return async () => `${input.name} was added to your team. ${await welcome({ ...member, teams, temporaryPassword: password })} Temporary password: ${password}`;
+});
+
 export const approveSignupAction = userAction(["admin"], userFields.omit({ email: true }).extend({ id }), async ({ tx }, { id, ...input }) => {
   const { email } = await people.approveSignup(tx, id, input);
   const teams = await people.teamNames(tx, input);
@@ -77,6 +84,11 @@ export const setArchivedAction = userAction(
     return input.archived ? "Archived." : "Restored.";
   },
 );
+
+export const finishTourAction = userAction(["admin", "manager", "employee"], z.object({}), async ({ user, tx }) => {
+  await people.finishTour(tx, user.id);
+  return "Tour finished.";
+});
 
 export const updateProfileAction = userAction(
   ["admin", "manager", "employee"],

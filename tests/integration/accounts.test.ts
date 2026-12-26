@@ -27,6 +27,26 @@ const cookieOf = (r: Response) => r.headers.getSetCookie().map((x) => x.split(";
 const input = (email: string, extra: Partial<people.UserInput> = {}): people.UserInput =>
   ({ name: "New Person", email, role: "employee", teamId: c.teamA, managedTeamIds: [], joiningDate: "2026-01-01", ...extra });
 
+describe("invites by a manager", () => {
+  const invite = (user: string, email: string, teamId: string) => withUser(user, (tx) => people.inviteMember(tx, { name: "Invited", email, teamId, joiningDate: "2026-01-01" }));
+
+  it("add an employee to an own team, who signs in with a temporary password", async () => {
+    const { id, password } = await invite(c.managerA, "Invited@example.test", c.teamA);
+    expect((await signIn("invited@example.test", password)).status).toBe(200);
+    const { rows } = await query(c.managerA, "select role, team_id, must_change_password from profiles where user_id = $1", [id]);
+    expect(rows).toEqual([{ role: "employee", team_id: c.teamA, must_change_password: true }]);
+    expect((await query(c.admin, "select 1 from audit_log where entity_id = $1 and actor_id = $2", [id, c.managerA])).rowCount).toBeGreaterThan(0);
+    expect(await message(invite(c.managerA, "invited@example.test", c.teamA))).toMatch(/email/i);
+  });
+
+  it("are refused for other teams and for anyone who is not a manager", async () => {
+    for (const [user, team] of [[c.managerA, c.teamB], [c.alice, c.teamA], [c.admin, c.teamA]] as const) {
+      expect(await message(invite(user, "refused@example.test", team))).toBe("You can only invite people to a team you manage.");
+    }
+    expect((await owner.query(`select 1 from auth."user" where email = 'refused@example.test'`)).rowCount).toBe(0);
+  });
+});
+
 describe("accounts", () => {
   it("an admin creates a user who can sign in; the login and logout are recorded", async () => {
     const { id, password } = await withUser(c.admin, (tx) => people.createUser(tx, input("New.Person@example.test")));

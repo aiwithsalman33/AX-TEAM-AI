@@ -22,6 +22,7 @@ export const currentUser = cache(async () => {
         role: profiles.role,
         teamId: profiles.teamId,
         mustChangePassword: profiles.mustChangePassword,
+        tourDoneAt: profiles.tourDoneAt,
         timezone: companySettings.timezone,
       })
       .from(profiles)

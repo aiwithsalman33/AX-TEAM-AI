@@ -5,9 +5,9 @@ import { startOfMonth, toLocalDateTime } from "@/lib/time";
 import { date, optionalId } from "@/lib/validation";
 import { attendanceDays, clock } from "../attendance/service";
 import { listLeave } from "../leave/service";
-import { isOverdue, listTasks } from "../tasks/service";
+import { isOverdue, listTasks, taskExtras, timeByDay } from "../tasks/service";
 
-export const REPORTS = { attendance: "Attendance", tasks: "Tasks", leave: "Leave" } as const;
+export const REPORTS = { attendance: "Attendance", tasks: "Tasks", time: "Time on tasks", leave: "Leave" } as const;
 export type ReportKind = keyof typeof REPORTS;
 
 export const DAY_LABELS = {
@@ -65,15 +65,29 @@ export async function buildReport(tx: Tx, kind: ReportKind, f: ReportFilter): Pr
   if (kind === "tasks") {
     const list = await listTasks(tx, { ...scope, from: f.from, to: f.to }, timezone);
     const n = (test: (t: (typeof list)[number]) => boolean) => list.filter(test).length;
+    const extras = await taskExtras(tx, list.map((t) => t.task.id));
     return {
-      header: ["Created", "Task", "Type", "Department", "Team", "Assignee", "Priority", "Status", "Due", "Overdue", "Completed"],
+      header: ["Created", "Task", "Type", "Department", "Team", "Assignee", "Priority", "Status", "Due", "Overdue", "Completed", "Project", "Hours"],
       rows: list.map(({ task, team, department, assignee, completedAt }) => [
         local(task.createdAt), task.title, label(task.type), department, team, assignee ?? "", label(task.priority), label(task.status),
         task.dueDate ?? "", isOverdue(task, today) ? "Yes" : "", local(completedAt ? new Date(completedAt) : null),
+        extras(task.id).project ?? "", hours(extras(task.id).ms),
       ]),
       summary: [
         ["Tasks", list.length], ["To do", n((t) => t.task.status === "todo")], ["In progress", n((t) => t.task.status === "in_progress")],
         ["Completed", n((t) => t.task.status === "completed")], ["Overdue", n((t) => isOverdue(t.task, today))],
+      ],
+    };
+  }
+
+  if (kind === "time") {
+    const list = await timeByDay(tx, { ...scope, from: f.from, to: f.to }, timezone);
+    return {
+      header: ["Date", "Employee", "Department", "Team", "Project", "Task", "Hours"],
+      rows: list.map((t) => [t.date, t.name, t.department ?? "", t.team ?? "", t.project ?? "", t.task, hours(t.ms)]),
+      summary: [
+        ["Hours on tasks", hours(list.reduce((sum, t) => sum + t.ms, 0))], ["Tasks", new Set(list.map((t) => t.taskId)).size],
+        ["People", new Set(list.map((t) => t.userId)).size], ["Projects", new Set(list.flatMap((t) => t.project ?? [])).size],
       ],
     };
   }

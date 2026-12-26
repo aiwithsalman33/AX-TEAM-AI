@@ -92,6 +92,27 @@
       "when": 1798283269079,
       "tag": "0012_auth_events_time",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798288719810,
+      "tag": "0013_managers_invite",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798289514449,
+      "tag": "0014_projects_and_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798289521594,
+      "tag": "0015_projects_and_time_security",
+      "breakpoints": true
     }
   ]
 }

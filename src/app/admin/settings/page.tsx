@@ -11,7 +11,7 @@ import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { formatDate } from "@/lib/time";
 
-export const metadata: Metadata = { title: "Settings" };
+export const metadata: Metadata = { title: "Company settings" };
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(Date.UTC(2026, i, 1)) }));
@@ -34,8 +34,8 @@ export default async function SettingsPage() {
   );
   return (
     <>
-      <PageTitle title="Settings" />
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <PageTitle title="Company settings" description="These apply to everyone. Your own profile and password are under Settings." />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Section title="Shift">
           <ActionForm action={saveShiftAction} submit="Save shift" keepValues>
             <Field label="Applies from" name="effectiveFrom" type="date" min={today} defaultValue={today} required hint="Earlier attendance keeps the shift it was recorded under." />
@@ -64,8 +64,8 @@ export default async function SettingsPage() {
       <Section title="Email" action={mailEnabled() ? <Tag tone="good">On</Tag> : <Tag>Off</Tag>}>
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           {mailEnabled()
-            ? <><p>Users can reset a forgotten password by email. A test goes to {user.email}.</p><ActionButton action={sendTestEmailAction} variant="outline" size="sm">Send test email</ActionButton></>
-            : <p>Set the SMTP values in the server&apos;s environment to let users reset forgotten passwords themselves. Until then, reset them under Users.</p>}
+            ? <><p>Users can reset a forgotten password by email, and managers are told about leave requests. A test goes to {user.email}.</p><ActionButton action={sendTestEmailAction} variant="outline" size="sm">Send test email</ActionButton></>
+            : <p>Set the SMTP values in the server&apos;s environment to send welcome emails, leave emails and password links. Until then, reset passwords under Users.</p>}
         </div>
       </Section>
       <Section title="Leave types" action={<FormDialog trigger="New leave type" title="New leave type" variant="default">{leaveForm()}</FormDialog>}>

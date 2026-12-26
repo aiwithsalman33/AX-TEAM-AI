@@ -50,7 +50,7 @@ export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt, checke
   );
   if (compact) {
     return (
-      <section aria-label="Work timer" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-linear-to-r from-accent to-card p-5 shadow-sm shadow-primary/5">
+      <section aria-label="Work timer" data-tour="clock" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
         <div className="grid gap-1.5">
           <span className="flex flex-wrap items-center gap-3">
             <span className="text-3xl font-semibold tabular-nums" role="timer" aria-label="Worked today">{clock(worked)}</span><StatusTag value={status} />
@@ -65,11 +65,11 @@ export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt, checke
     );
   }
   return (
-    <section aria-label="Work timer" className="grid justify-items-center gap-5 rounded-3xl border bg-linear-to-b from-accent to-card p-6 text-center shadow-sm shadow-primary/5">
-      <div className="relative grid size-64 place-items-center">
+    <section aria-label="Work timer" data-tour="clock" className="grid content-center justify-items-center gap-5 rounded-xl border bg-card p-6 text-center">
+      <div className="relative grid size-56 place-items-center">
         <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" aria-hidden>
-          <circle cx="50" cy="50" r="46" pathLength={1} className="fill-card stroke-secondary" strokeWidth="6" />
-          {progress > 0 && <circle cx="50" cy="50" r="46" pathLength={1} strokeDasharray={`${progress} 1`} strokeLinecap="round" className={onBreak ? "fill-none stroke-amber-400" : "fill-none stroke-primary"} strokeWidth="6" />}
+          <circle cx="50" cy="50" r="46" pathLength={1} className="fill-none stroke-muted" strokeWidth="5" />
+          {progress > 0 && <circle cx="50" cy="50" r="46" pathLength={1} strokeDasharray={`${progress} 1`} strokeLinecap="round" className={onBreak ? "fill-none stroke-amber-400" : "fill-none stroke-primary"} strokeWidth="5" />}
         </svg>
         <div className="relative grid justify-items-center gap-1.5">
           <StatusTag value={status} />
@@ -80,7 +80,7 @@ export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt, checke
       </div>
       {times}
       <div className="grid w-full max-w-xs gap-2">
-        <ActionForm key={next.label} action={next.action} submit={next.label} size="lg" buttonClassName="h-14 w-full text-lg" className="grid gap-2" />
+        <ActionForm key={next.label} action={next.action} submit={next.label} size="lg" buttonClassName="h-12 w-full text-base" className="grid gap-2" />
         {(working || onBreak) && (
           <ActionForm action={checkOutAction} submit="Check out" variant="outline" size="lg" buttonClassName="h-11 w-full" className="grid gap-2" confirm="Check out and stop the timer?" />
         )}

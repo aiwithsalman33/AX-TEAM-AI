@@ -46,6 +46,8 @@ export const profiles = pgTable(
     phone: text(),
     joiningDate: date().notNull(),
     mustChangePassword: boolean().notNull().default(true),
+    /** When the user finished or skipped the tour of the app. */
+    tourDoneAt: timestamp({ withTimezone: true }),
     deactivatedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

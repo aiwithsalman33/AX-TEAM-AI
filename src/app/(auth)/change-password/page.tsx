@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Change password" };
 export default async function ChangePasswordPage() {
   const user = await currentUser();
   if (!user) redirect("/login");
-  if (!user.mustChangePassword) redirect("/profile");
+  if (!user.mustChangePassword) redirect("/settings");
   return (
     <Section title="Choose your own password" action={<SignOutButton checkedInAt={null} />}>
       <p className="mb-4 text-sm text-muted-foreground">You signed in with a temporary password. Replace it to continue.</p>

@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { DataTable, PageTitle, Section, Stat, StatGrid } from "@/components/page";
+import { DataTable, PageTitle, Section, Stat, StatGrid, Tabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { withUser } from "@/db/client";
 import { clock } from "@/features/attendance/service";
@@ -23,11 +22,7 @@ export async function ReportsPage({ user, params }: { user: CurrentUser; params:
       <PageTitle title="Reports" description={user.role === "admin" ? "Whole company" : user.role === "manager" ? "Your teams" : "Your own records"}>
         <Button asChild><a href={`/api/reports/${kind}?${query(kind)}`} download>Download CSV</a></Button>
       </PageTitle>
-      <nav aria-label="Report" className="flex gap-2">
-        {Object.entries(REPORTS).map(([k, name]) => (
-          <Button key={k} asChild size="sm" variant={k === kind ? "default" : "outline"}><Link href={`?${query(k)}`} aria-current={k === kind ? "page" : undefined}>{name}</Link></Button>
-        ))}
-      </nav>
+      <Tabs label="Report" items={Object.entries(REPORTS).map(([k, name]) => ({ href: `?${query(k)}`, label: name, active: k === kind }))} />
       <ReportFilterForm filter={filter} error={data.error} departments={user.role === "admin" ? data.departments : undefined} teams={user.role === "employee" ? undefined : data.teams} kind={kind} />
       <StatGrid>{report.summary.map(([label, value]) => <Stat key={label} label={label} value={value} />)}</StatGrid>
       <Section title={REPORTS[kind]}>

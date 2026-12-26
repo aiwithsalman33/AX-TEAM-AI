@@ -5,5 +5,5 @@ import { requireUser } from "@/lib/session";
 export const metadata: Metadata = { title: "Tasks" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
-  return <TaskBoardPage user={await requireUser("manager")} teamId={(await searchParams).team} />;
+  return <TaskBoardPage user={await requireUser("manager")} params={await searchParams} />;
 }

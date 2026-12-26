@@ -13,7 +13,8 @@ export type LeaveInput = {
 
 /** Notice, balance, certificate, overlap and day counting are checked by the database. */
 export async function applyForLeave(tx: Tx, userId: string, input: LeaveInput) {
-  await tx.insert(leaveRequests).values({ userId, ...input });
+  const [row] = await tx.insert(leaveRequests).values({ userId, ...input }).returning({ id: leaveRequests.id });
+  return row!.id;
 }
 
 export async function currentLeaveYear(tx: Tx): Promise<number> {
@@ -164,6 +165,19 @@ export async function leaveToDecide(tx: Tx, user: CurrentUser) {
         && o.startDate <= row.request.endDate && o.endDate >= row.request.startDate)
       .map((o) => o.name))],
   }));
+}
+
+/** Requests that wait for this manager or admin, by page, for the numbers in the menu. */
+export async function waitingFor(tx: Tx, user: CurrentUser): Promise<Record<string, number>> {
+  const admin = user.role === "admin";
+  const { rows } = await tx.execute<{ leave: number; attendance: number; users: number }>(sql`select
+    (select count(*) from leave_requests r where r.user_id <> ${user.id}::uuid
+      and (r.status = 'pending' or (r.status = 'approved' and r.cancellation_requested_at is not null))
+      ${admin ? sql`and not app.has_active_manager(r.user_id)` : sql``})::int as leave,
+    (select count(*) from correction_requests c where c.status = 'pending' and c.user_id <> ${user.id}::uuid)::int as attendance,
+    ${admin ? sql`(select count(*) from app.signup_requests())::int` : sql`0`} as users`);
+  const { leave, attendance, users } = rows[0]!;
+  return { "/leave": leave, "/attendance": attendance, "/users": users };
 }
 
 export type LeaveToDecide = Awaited<ReturnType<typeof leaveToDecide>>[number];

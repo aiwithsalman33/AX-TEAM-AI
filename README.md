@@ -1,6 +1,6 @@
-# AX Team
+# Ax team
 
-Tasks, attendance and leave for a small company, with departments, teams and three roles: admin, manager and employee. Built with Next.js and PostgreSQL. Everything runs in Docker on one server.
+Projects, tasks, attendance and leave for a small company, with departments, teams and three roles: admin, manager and employee. Built with Next.js and PostgreSQL. Everything runs in Docker on one server.
 
 - [Try it on your computer](#try-it-on-your-computer)
 - [Install on a VPS](#install-on-a-vps)
@@ -18,7 +18,7 @@ Needs Docker with Compose.
 2. Run `docker compose up -d --build --wait`.
 3. Open https://localhost and sign in. The browser warns about the certificate because it is issued locally.
 
-You must change the admin password at the first sign-in. Then create departments, teams and users in that order, and check **Settings** for the shift, holidays and leave types.
+You must change the admin password at the first sign-in. Then create departments, teams and users in that order, and check **Company settings** for the shift, holidays and leave types.
 
 ## Install on a VPS
 
@@ -61,7 +61,7 @@ Dokploy's own proxy has ports 80 and 443 and handles HTTPS. `docker-compose.prod
 1. Point your domain's DNS A record at the Dokploy server.
 2. In your project, create a **Compose** service of type Docker Compose. Choose this repository and the branch `main`, and set the compose path to `./docker-compose.prod.yml`.
 3. Open **Environment** and paste your variables: the same ones as in `.env.example`, with `SITE_ADDRESS` set to your domain without `https://`. Keep **Create .env file** on.
-   For password reset by email, fill in the `SMTP_…` values. After deploying, test them under **Settings → Email** in the app.
+   For password reset by email, fill in the `SMTP_…` values. After deploying, test them under **Company settings → Email** in the app.
 4. Under **Settings → Networking → Domains**, add the same domain: service `team-caddy`, port `8080`, HTTPS on, certificate Let's Encrypt.
 5. Deploy, sign in and change the password. Then remove `ADMIN_PASSWORD` from the environment.
 
@@ -136,6 +136,7 @@ Needs Node 24 (which includes npm) and Docker.
 | `npm test` | Unit, access-control and integration tests, on a throwaway PostgreSQL container |
 | `npm run build` then `npm run test:e2e` | Browser tests of the production build. Once: `npx playwright install chromium` |
 | `npm run typecheck`, `npm run lint` | Static checks |
+| `npm run build` then `npm run guide:screenshots` | Takes the pictures in `public/guide` again, with invented people. Run it after a change to the design |
 
 Changing the database:
 
@@ -163,12 +164,17 @@ Changing the database:
 - Employees and managers check in. Until they do, every page reminds them, except on days off and leave. Admins do not check in.
 - Signing out also checks out, and the sign-in page then shows the time and the hours worked.
 - Managers see their departments, teams and members under **My team**. Choose a name there, or under **Users** as an admin, to see that person's attendance, leave with approvals, and tasks. An admin can also correct sessions there.
+- Managers can invite people to their own teams under **My team**. The account is always an employee account and works at once. Other roles and teams need an admin.
+- A project belongs to one team and has a start and a due date. Its modules are tasks, and a task can have stages. All stages must be done before the task can be completed.
+- The assignee presses **Start** on a task to record time. One task runs at a time, only while the person is checked in. A break pauses it, and checking out stops it. After a forgotten check-out, the running time counts as zero.
+- Managers and admins see the time per task on their dashboard, on the task, on the person's page and under **Reports → Time on tasks**.
+- Everyone has a guide with pictures, and a short tour that starts at the first sign-in. The texts are in `src/features/guide`.
 - An admin decides on a manager's own leave and attendance corrections.
 - Any manager of a team can decide its requests. An admin decides for managers and for teams without one; otherwise an admin decision is an override with a reason.
 - An employee who changes team takes their attendance and leave history to the new manager. Tasks stay with the old team.
 - Adding a holiday does not recalculate leave that was already requested.
 - Unused days are carried forward when the new leave year begins. Later changes to the old year need a balance adjustment by an admin.
-- With the `SMTP_…` values set, users can reset a forgotten password by email, and **Settings → Email** sends a test. Without them, an admin resets passwords. New users get a welcome email with their sign-in details, and so do people whose sign-up is approved. No other emails are sent. The text is in `src/features/people/welcome-mail.ts`.
+- With the `SMTP_…` values set, users can reset a forgotten password by email, and **Company settings → Email** sends a test. Without them, an admin resets passwords. New users get a welcome email with their sign-in details, and so do people whose sign-up is approved. Managers get an email when someone in their team applies for leave or asks to cancel it (admins, if there is no manager), and the person gets one with the decision. No other emails are sent. The texts are in `welcome-mail.ts` and `leave-mail.ts` under `src/features`.
 - An admin can delete a user who has no attendance, leave, task or admin records. Anyone else can only be deactivated, so history stays complete.
 - People can ask for an account on the sign-in page. It is only a request: an admin chooses the role and team and approves or rejects it under **Users**. Email addresses are not verified, so check that the person really sent it.
 - Not included: payroll, screen monitoring, GPS tracking, chat and a mobile app.

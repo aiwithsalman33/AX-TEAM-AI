@@ -6,6 +6,7 @@ import { userAction } from "@/lib/action";
 import { UserError, userMessage } from "@/lib/errors";
 import { currentUser } from "@/lib/session";
 import { date, driveLink, id, optionalText, text } from "@/lib/validation";
+import { tellApprovers, tellRequester } from "./leave-mail";
 import * as leave from "./service";
 
 const dayPart = z.enum(["full", "first_half", "second_half"], "Choose full or half day.");
@@ -14,8 +15,8 @@ export const applyForLeaveAction = userAction(
   ["employee", "manager"],
   z.object({ leaveTypeId: id, startDate: date, endDate: date, dayPart, reason: text("The reason", 500), certificateUrl: driveLink.optional() }),
   async ({ user, tx }, input) => {
-    await leave.applyForLeave(tx, user.id, input);
-    return "Leave request sent.";
+    const tell = await tellApprovers(tx, await leave.applyForLeave(tx, user.id, input), "request");
+    return async () => `Leave request sent.${tell()}`;
   },
 );
 
@@ -35,34 +36,48 @@ export async function previewLeaveAction(input: unknown): Promise<LeavePreview> 
 
 export const cancelLeaveAction = userAction(["employee", "manager"], z.object({ id }), async ({ user, tx }, input) => {
   const result = await leave.cancelLeave(tx, user.id, input.id);
-  return result === "cancelled" ? "Request cancelled." : "Cancellation sent for approval.";
+  if (result === "cancelled") return "Request cancelled.";
+  const tell = await tellApprovers(tx, input.id, "cancellation");
+  return async () => `Cancellation sent for approval.${tell()}`;
 });
 
 export const decideLeaveAction = userAction(
   ["admin", "manager"],
   z.object({ id, decision: z.enum(["approved", "rejected"]), note: optionalText(500) }),
-  async ({ tx }, input) => {
+  async ({ user, tx }, input) => {
     if (input.decision === "rejected" && !input.note) throw new UserError("Give a reason for the rejection.");
     await leave.decideLeave(tx, input.id, input.decision, input.note);
-    return input.decision === "approved" ? "Leave approved." : "Leave rejected.";
+    const tell = await tellRequester(tx, input.id, input.decision, user.name);
+    return async () => {
+      tell();
+      return input.decision === "approved" ? "Leave approved." : "Leave rejected.";
+    };
   },
 );
 
 export const decideCancellationAction = userAction(
   ["admin", "manager"],
   z.object({ id, decision: z.enum(["accept", "decline"]) }),
-  async ({ tx }, input) => {
+  async ({ user, tx }, input) => {
     await leave.decideCancellation(tx, input.id, input.decision === "accept");
-    return input.decision === "accept" ? "Leave cancelled and balance restored." : "Cancellation declined.";
+    const tell = await tellRequester(tx, input.id, input.decision === "accept" ? "cancelled, as you asked" : "not cancelled, it stays approved", user.name);
+    return async () => {
+      tell();
+      return input.decision === "accept" ? "Leave cancelled and balance restored." : "Cancellation declined.";
+    };
   },
 );
 
 export const overrideLeaveAction = userAction(
   ["admin"],
   z.object({ id, status: z.enum(["approved", "rejected", "cancelled"]), reason: text("The reason", 500) }),
-  async ({ tx }, input) => {
+  async ({ user, tx }, input) => {
     await leave.overrideLeave(tx, input.id, input.status, input.reason);
-    return "Decision overridden.";
+    const tell = await tellRequester(tx, input.id, input.status, user.name);
+    return async () => {
+      tell();
+      return "Decision overridden.";
+    };
   },
 );
 

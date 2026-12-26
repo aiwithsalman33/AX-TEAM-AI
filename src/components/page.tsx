@@ -1,27 +1,31 @@
-import type { LucideIcon } from "lucide-react";
+import { ArrowLeft, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-export function PageTitle({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+export function PageTitle({ title, description, back, children }: { title: string; description?: ReactNode; back?: { href: string; label: string }; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-1">
+      <div className="min-w-0">
+        {back && <Link href={back.href} prefetch={false} className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden />{back.label}</Link>}
+        <h1 className="text-2xl font-semibold tracking-tight break-words">{title}</h1>
+        {description && <div className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</div>}
       </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
 }
 
-export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, description, action, children }: { title: string; description?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle><h2>{title}</h2></CardTitle>
+        <div>
+          <CardTitle><h2>{title}</h2></CardTitle>
+          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+        </div>
         {action}
       </CardHeader>
       <CardContent>{children}</CardContent>
@@ -29,24 +33,53 @@ export function Section({ title, action, children }: { title: string; action?: R
   );
 }
 
-const ICON_TONES = { violet: "bg-accent text-primary", green: "bg-emerald-100 text-emerald-700", amber: "bg-amber-100 text-amber-700", blue: "bg-sky-100 text-sky-700", red: "bg-red-100 text-red-700" };
+const ICON_TONES = { violet: "text-primary dark:text-accent-foreground", green: "text-emerald-600 dark:text-emerald-400", amber: "text-amber-600 dark:text-amber-400", blue: "text-sky-600 dark:text-sky-400", red: "text-red-600 dark:text-red-400" };
 
 export function Stat({ label, value, hint, icon: Icon, tone = "violet" }: { label: string; value: ReactNode; hint?: string; icon?: LucideIcon; tone?: keyof typeof ICON_TONES }) {
   return (
-    <div className="flex items-start justify-between gap-2 rounded-2xl border bg-card p-4 shadow-sm shadow-primary/5">
-      <div className="min-w-0">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {Icon && <span className={`grid size-10 shrink-0 place-items-center rounded-xl max-sm:hidden ${ICON_TONES[tone]}`}><Icon className="size-5" aria-hidden /></span>}
+    <div className="bg-card p-4 lg:px-5">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">{Icon && <Icon className={`size-4 shrink-0 ${ICON_TONES[tone]}`} aria-hidden />}{label}</p>
+      <p className="mt-1.5 text-2xl font-semibold tabular-nums">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
 
-export const StatGrid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{children}</div>;
+/** Figures side by side in one panel, divided by thin lines. */
+export const StatGrid = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border md:grid-cols-4">{children}</div>
+);
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+
+const NOTICE = {
+  warn: "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100",
+  info: "border-primary/30 bg-accent text-foreground",
+};
+export const Notice = ({ tone = "info", role, children }: { tone?: keyof typeof NOTICE; role?: "alert" | "status"; children: ReactNode }) => (
+  <div role={role} className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-4 py-3 text-sm ${NOTICE[tone]}`}>{children}</div>
+);
+
+export function Progress({ done, total, label }: { done: number; total: number; label: string }) {
+  const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+  return (
+    <span className="flex items-center gap-3">
+      <span role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-border">
+        <span className={`block h-full rounded-full ${percent === 100 ? "bg-emerald-500" : "bg-primary"}`} style={{ width: `${percent}%` }} />
+      </span>
+      <span className="text-xs text-muted-foreground tabular-nums">{percent}%</span>
+    </span>
+  );
+}
+
+/** Links that switch between views of the same page. */
+export const Tabs = ({ label, items }: { label: string; items: { href: string; label: string; active: boolean }[] }) => (
+  <nav aria-label={label} className="flex gap-5 overflow-x-auto border-b">
+    {items.map((i) => (
+      <Link key={i.href} href={i.href} prefetch={false} aria-current={i.active ? "page" : undefined} className={`-mb-px border-b-2 pb-2.5 text-sm whitespace-nowrap ${i.active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{i.label}</Link>
+    ))}
+  </nav>
+);
 
 /** Scrolls sideways on a phone. */
 export function DataTable({ head, rows, empty }: { head: string[]; rows: { key: string; cells: ReactNode[] }[]; empty: string }) {
@@ -62,10 +95,10 @@ export function DataTable({ head, rows, empty }: { head: string[]; rows: { key: 
 }
 
 const TONES = {
-  good: "bg-emerald-100 text-emerald-900", warn: "bg-amber-100 text-amber-900", bad: "bg-red-100 text-red-900",
-  info: "bg-violet-100 text-violet-900", muted: "bg-slate-100 text-slate-700",
+  good: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-300", warn: "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200",
+  bad: "bg-red-100 text-red-900 dark:bg-red-500/15 dark:text-red-300", info: "bg-accent text-accent-foreground", muted: "bg-muted text-muted-foreground",
 };
-export const Tag = ({ tone = "muted", children }: { tone?: keyof typeof TONES; children: ReactNode }) => <Badge className={TONES[tone]}>{children}</Badge>;
+export const Tag = ({ tone = "muted", children }: { tone?: keyof typeof TONES; children: ReactNode }) => <Badge className={`rounded-md ${TONES[tone]}`}>{children}</Badge>;
 
 const STATUS: Record<string, [string, keyof typeof TONES]> = {
   working: ["Working", "good"], on_break: ["On break", "warn"], checked_out: ["Checked out", "muted"], not_checked_in: ["Not checked in", "muted"],

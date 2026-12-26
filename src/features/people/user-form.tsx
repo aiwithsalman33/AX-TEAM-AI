@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { CheckField, Field, SelectField } from "@/components/fields";
 import type { Role } from "@/lib/session";
-import { approveSignupAction, createUserAction, resetPasswordAction, updateUserAction } from "./actions";
+import { approveSignupAction, createUserAction, inviteMemberAction, resetPasswordAction, updateUserAction } from "./actions";
 
 /** Plain text, so the admin can check it. The user replaces it at the next sign-in. */
 const PasswordField = () => (
@@ -21,11 +21,25 @@ export function SetPasswordForm({ id }: { id: string }) {
   );
 }
 
+/** For a manager, who adds employees to their own teams only. */
+export function InviteForm({ teams, today }: { teams: { value: string; label: string }[]; today: string }) {
+  return (
+    <ActionForm action={inviteMemberAction} submit="Send invite">
+      <Field label="Name" name="name" required maxLength={100} />
+      <Field label="Email" name="email" type="email" required />
+      <Field label="Phone (optional)" name="phone" type="tel" maxLength={30} />
+      <SelectField label="Team" name="teamId" options={teams} required />
+      <Field label="Joining date" name="joiningDate" type="date" defaultValue={today} required />
+      <p className="text-sm text-muted-foreground">They get a welcome email with a temporary password if email is set up. It must be changed at the first sign-in.</p>
+    </ActionForm>
+  );
+}
+
 type Request = { id: string; name: string; email: string; phone: string | null };
 type Values = { id: string; name: string; email: string; role: Role; teamId: string | null; phone: string | null; joiningDate: string; managedTeamIds: string[] };
 
 /** Creates or edits a user, or approves a request for an account. */
-export function UserForm({ user, request, teams, today }: { user?: Values; request?: Request; teams: { value: string; label: string }[]; today: string }) {
+export function UserForm({ user, request, teams, teamId, today }: { teamId?: string; user?: Values; request?: Request; teams: { value: string; label: string }[]; today: string }) {
   const [role, setRole] = useState<Role>(user?.role ?? "employee");
   const known = user ?? request;
   return (
@@ -38,7 +52,7 @@ export function UserForm({ user, request, teams, today }: { user?: Values; reque
       <Field label="Phone (optional)" name="phone" type="tel" defaultValue={known?.phone ?? ""} maxLength={30} />
       <Field label="Joining date" name="joiningDate" type="date" defaultValue={user?.joiningDate ?? today} required />
       <SelectField label="Role" name="role" value={role} onChange={(e) => setRole(e.target.value as Role)} options={[{ value: "employee", label: "Employee" }, { value: "manager", label: "Manager" }, { value: "admin", label: "Admin" }]} />
-      {role === "employee" && <SelectField label="Team" name="teamId" defaultValue={user?.teamId ?? ""} options={teams} placeholder="Choose a team" required />}
+      {role === "employee" && <SelectField label="Team" name="teamId" defaultValue={user?.teamId ?? teamId ?? ""} options={teams} placeholder="Choose a team" required />}
       {role === "manager" && (
         <fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium">Teams they manage</legend>
           {teams.length === 0 && <p className="text-sm text-muted-foreground">There are no teams yet.</p>}

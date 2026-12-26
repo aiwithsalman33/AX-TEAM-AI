@@ -1,5 +1,4 @@
 import { AlarmClock, Inbox, Laptop, Palmtree } from "lucide-react";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { DataTable, PageTitle, Section, Stat, StatGrid, TextLink } from "@/components/page";
 import { withUser } from "@/db/client";
 import { ClockCard } from "@/features/attendance/clock-card";
@@ -27,7 +26,6 @@ export default async function ManagerDashboard() {
   const departments = new Set(teams.map((t) => t.department));
   return (
     <>
-      <AutoRefresh />
       <PageTitle title={`Hello, ${user.name}`} description={`${formatDate(today)}. You manage ${teams.length} team(s) in ${departments.size} department(s).`} />
       <MissedCheckOut dates={data.day.flagged} href="/manager/my-work" />
       <ClockCard {...data.day.clock} compact />
@@ -40,7 +38,7 @@ export default async function ManagerDashboard() {
       {leave.length > 0 && <Section title="Leave waiting for your decision"><LeaveDecisions items={leave} isAdmin={false} base="/manager/team" /></Section>}
       {pending.length > 0 && <Section title="Attendance corrections waiting for you"><CorrectionList items={pending} timezone={timezone} mode="decide" /></Section>}
       <Section title="My team now" action={<TextLink href="/manager/team">Team details</TextLink>}><LiveBoard rows={board} timezone={timezone} base="/manager/team" /></Section>
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Section title="My departments and teams">
           <DataTable head={["Department", "Team", "Members", "Open tasks", ""]} empty="You do not manage a team yet. Ask an admin to assign one." rows={teams.map((t) => ({
             key: t.id,

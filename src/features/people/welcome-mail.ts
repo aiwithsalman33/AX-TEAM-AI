@@ -10,13 +10,13 @@ export type Welcome = {
 };
 
 const FIRST_STEPS: Record<Role, string[]> = {
-  employee: ["Check in when you start work, and check out when you finish.", "Open My tasks to see your work and its due dates.", "Apply for leave under Leave."],
-  manager: ["See who is working on your dashboard.", "Assign work to your team under Tasks.", "Decide on leave and attendance corrections of your team."],
-  admin: ["Set up departments and teams.", "Check shifts, holidays and leave types under Settings.", "Add people and approve new accounts under Users."],
+  employee: ["Check in when you start work, and check out when you finish.", "Open My tasks and press Start on a task to record your time.", "Apply for leave under Leave."],
+  manager: ["See who is working on your dashboard.", "Plan projects and assign work under Projects and Tasks.", "Decide on leave and attendance corrections of your team."],
+  admin: ["Set up departments and teams.", "Check shifts, holidays and leave types under Company settings.", "Add people and approve new accounts under Users."],
 };
 
 export function welcomeText(w: Welcome, site: string): string {
-  const steps = [w.temporaryPassword ? "Sign in and choose your own password." : "Sign in with the password you chose when you signed up.", "Check your name and phone number under Profile.", ...FIRST_STEPS[w.role]];
+  const steps = [w.temporaryPassword ? "Sign in and choose your own password." : "Sign in with the password you chose when you signed up.", "Check your name and phone number under Settings.", ...FIRST_STEPS[w.role]];
   return [
     `Hello ${w.name},`,
     "Welcome to the Axxeler team! Your account is ready.",

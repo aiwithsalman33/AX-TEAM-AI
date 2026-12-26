@@ -5,7 +5,8 @@ import {
   profiles, shiftSettings, tasks, teams, workSessions,
 } from "@/db/schema";
 import { UserError } from "@/lib/errors";
-import { datesBetween, formatDuration, formatTime, startOfMonth, startOfWeek, toLocalDate } from "@/lib/time";
+import { datesBetween, formatDuration, formatTime, fromLocal, startOfMonth, startOfWeek, toLocalDate } from "@/lib/time";
+import { timeSince } from "../tasks/service";
 import { type DayPart, type DaySummary, sessionStatus, sessionTotals, shiftFor, shiftLengthMs, summariseDay, type WorkSession, type WorkStatus } from "./summary";
 
 /** Runs a query once per transaction, for values that several functions of one page need. */
@@ -168,6 +169,34 @@ export async function attendanceDays(tx: Tx, from: string, to: string, filter: P
 
 export type LiveStatus = WorkStatus | "on_leave";
 
+export type TaskToday = { id: string; title: string; status: "todo" | "in_progress" | "completed"; ms: number; running: boolean };
+
+/** What each person worked on today, and what they still have to do today. */
+async function tasksToday(tx: Tx, userIds: string[], checkIns: Map<string, Date>, midnight: Date, today: string): Promise<Map<string, TaskToday[]>> {
+  if (userIds.length === 0) return new Map();
+  const entries = await timeSince(tx, midnight, userIds);
+  // Work that began before midnight still belongs to the open session.
+  for (const [id, at] of checkIns) {
+    if (at < midnight && userIds.includes(id)) entries.push(...(await timeSince(tx, at, [id])));
+  }
+  const time = new Map(entries.map((t) => [t.userId + t.taskId, t]));
+  const worked = [...new Set([...time.values()].map((t) => t.taskId))];
+  const rows = await tx.select({ id: tasks.id, title: tasks.title, status: tasks.status, assigneeId: tasks.assigneeId }).from(tasks)
+    .where(or(
+      worked.length > 0 ? inArray(tasks.id, worked) : undefined,
+      and(inArray(tasks.assigneeId, userIds), isNull(tasks.archivedAt), or(eq(tasks.status, "in_progress"), and(eq(tasks.status, "todo"), lte(tasks.dueDate, today)))),
+    )).orderBy(asc(tasks.createdAt));
+  const result = new Map<string, TaskToday[]>();
+  for (const id of userIds) {
+    const own = rows.flatMap(({ assigneeId, ...task }) => {
+      const t = time.get(id + task.id);
+      return t || (assigneeId === id && task.status !== "completed") ? [{ ...task, ms: t?.ms ?? 0, running: t?.running ?? false }] : [];
+    });
+    result.set(id, own.toSorted((a, b) => Number(b.running) - Number(a.running) || b.ms - a.ms));
+  }
+  return result;
+}
+
 /** Everyone the current user may see, with what they are doing now. */
 export async function liveBoard(tx: Tx, filter: PeopleFilter = {}) {
   await flagStaleSessions(tx);
@@ -177,10 +206,7 @@ export async function liveBoard(tx: Tx, filter: PeopleFilter = {}) {
   const rows = await tx.select().from(workSessions).where(or(eq(workSessions.workDate, today), isOpen)).orderBy(asc(workSessions.checkInAt));
   const sessions = Map.groupBy(await withBreaks(tx, rows), (s) => s.userId);
   const leave = Map.groupBy(await approvedLeaveBetween(tx, today, today), (l) => l.userId);
-  const current = await tx
-    .select({ assigneeId: tasks.assigneeId, title: tasks.title })
-    .from(tasks).where(and(inArray(tasks.assigneeId, people.map((p) => p.id)), eq(tasks.status, "in_progress"), isNull(tasks.archivedAt))).orderBy(asc(tasks.updatedAt));
-  const taskOf = new Map(current.map((t) => [t.assigneeId, t.title]));
+  const todays = await tasksToday(tx, people.map((p) => p.id), new Map([...sessions].map(([id, own]) => [id, own[0]!.checkInAt])), fromLocal(today, "00:00", timezone), today);
   const board = people.map((person) => {
     const own = sessions.get(person.id) ?? [];
     const day = summariseDay({ date: today, today, sessions: own, shifts: [], timezone, now });
@@ -189,7 +215,7 @@ export async function liveBoard(tx: Tx, filter: PeopleFilter = {}) {
     if (!latest && leaveOn(today, leave.get(person.id) ?? [])) status = "on_leave";
     return {
       ...person, status, checkInAt: day.firstCheckIn, checkOutAt: latest?.checkOutAt ?? null, workedMs: day.workedMs, breakMs: day.breakMs,
-      currentTask: taskOf.get(person.id) ?? null,
+      breakCount: own.reduce((n, s) => n + s.breaks.length, 0), tasks: todays.get(person.id) ?? [],
     };
   });
   return { board, now, timezone, today };
@@ -264,7 +290,8 @@ export async function workState(tx: Tx, userId: string) {
     });
     remind = day.kind === "upcoming"; // not on a day off or on leave
   }
-  return { checkedInAt: open ? formatTime(open.checkInAt, timezone) : null, time: formatTime(now, timezone), worked, remind };
+  const last = open ? null : sessions.at(-1)?.checkOutAt;
+  return { checkedInAt: open ? formatTime(open.checkInAt, timezone) : null, checkedOutAt: last ? formatTime(last, timezone) : null, time: formatTime(now, timezone), worked, remind };
 }
 
 export type WorkState = Awaited<ReturnType<typeof workState>>;

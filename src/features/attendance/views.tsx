@@ -1,25 +1,47 @@
+import Link from "next/link";
 import { ActionButton, ActionForm, FormDialog } from "@/components/action-form";
 import { TextField } from "@/components/fields";
-import { DataTable, Person, StatusTag, Tag, TextLink } from "@/components/page";
+import { DataTable, Notice, Person, StatusTag, Tag, TextLink } from "@/components/page";
 import { DAY_LABELS } from "@/features/reports/service";
 import { formatDate, formatDateTime, formatDuration, formatTime, toLocalDateTime } from "@/lib/time";
 import { adminCorrectAction, cancelCorrectionAction, decideCorrectionAction } from "./actions";
 import { type CorrectionDefaults, CorrectionForm } from "./correction-form";
-import type { attendanceHistory, corrections, LiveRow, loginHistory } from "./service";
+import type { attendanceHistory, corrections, LiveRow, loginHistory, TaskToday } from "./service";
 import { type DaySummary, sessionStatus, sessionTotals, type WorkSession } from "./summary";
 
-/** `base` is the address of the page with a person's details. */
+/** The tasks of a day with the time on each. A dot marks the one that is running. */
+export function TasksToday({ tasks, href }: { tasks: TaskToday[]; href: string }) {
+  if (tasks.length === 0) return <span className="text-muted-foreground">No tasks today</span>;
+  return (
+    <ul className="grid w-46 grid-cols-[minmax(0,1fr)] gap-1 text-xs">
+      {tasks.slice(0, 3).map((t) => (
+        <li key={t.id} className="flex items-center gap-2">
+          <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${t.running ? "bg-emerald-500" : "bg-border"}`} />
+          <span className="w-13 shrink-0 text-muted-foreground tabular-nums">{formatDuration(t.ms)}</span>
+          <Link href={`${href}/${t.id}`} prefetch={false} className="min-w-0 flex-1 truncate hover:underline">{t.title}{t.running && <span className="sr-only"> (running)</span>}{t.status === "completed" && " (done)"}</Link>
+        </li>
+      ))}
+      {tasks.length > 3 && <li className="pl-3.5 text-muted-foreground">and {tasks.length - 3} more</li>}
+    </ul>
+  );
+}
+
+export const Breaks = ({ count, ms }: { count: number; ms: number }) => count === 0 ? "None" : <span className="block tabular-nums">{count}<span className="block text-xs text-muted-foreground">{formatDuration(ms)}</span></span>;
+
+/** Today, one row per person. `base` is the address of the page with a person's details. */
 export function LiveBoard({ rows, timezone, base }: { rows: LiveRow[]; timezone: string; base: string }) {
+  const tasks = `${base.startsWith("/admin") ? "/admin" : "/manager"}/tasks`;
   return (
     <DataTable
-      head={["Name", "Team", "Status", "Check in", "Check out", "Hours today", "Break", "Current task"]}
+      head={["Name", "Team", "Status", "Check in", "Check out", "Breaks", "Hours", "Tasks today"]}
       empty="There is nobody here yet."
       rows={rows.map((r) => ({
         key: r.id,
         cells: [
-          <Person key="n" name={r.name} detail={r.role === "manager" ? "Manager" : r.department} href={`${base}/${r.id}`} />, r.team, <StatusTag key="s" value={r.status} />,
-          formatTime(r.checkInAt, timezone), formatTime(r.checkOutAt, timezone),
-          formatDuration(r.workedMs), formatDuration(r.breakMs), r.currentTask ? <span key="t" className="block max-w-56 truncate">{r.currentTask}</span> : "–",
+          <Person key="n" name={r.name} detail={r.role === "manager" ? "Manager" : undefined} href={`${base}/${r.id}`} />,
+          <span key="t" className="block max-w-44 whitespace-normal">{r.team}<span className="block text-xs text-muted-foreground">{r.department}</span></span>, <StatusTag key="s" value={r.status} />,
+          formatTime(r.checkInAt, timezone), formatTime(r.checkOutAt, timezone), <Breaks key="b" count={r.breakCount} ms={r.breakMs} />,
+          formatDuration(r.workedMs), r.role === "manager" && r.tasks.length === 0 ? "–" : <TasksToday key="k" tasks={r.tasks} href={tasks} />,
         ],
       }))}
     />
@@ -29,9 +51,9 @@ export function LiveBoard({ rows, timezone, base }: { rows: LiveRow[]; timezone:
 export function MissedCheckOut({ dates, href }: { dates: string[]; href: string }) {
   if (dates.length === 0) return null;
   return (
-    <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-      You did not check out on {dates.map(formatDate).join(", ")}. Those hours are not counted yet. <TextLink href={href}>Request a correction</TextLink>
-    </div>
+    <Notice tone="warn" role="alert">
+      <span>You did not check out on {dates.map(formatDate).join(", ")}. Those hours are not counted yet.</span> <TextLink href={href}>Request a correction</TextLink>
+    </Notice>
   );
 }
 
