@@ -1,5 +1,5 @@
 #!/bin/sh
-# Dumps the database, copies it off the server and removes old copies.
+# Dumps the database, removes old dumps and copies the new one off the server.
 set -eu
 umask 077
 days="${BACKUP_KEEP_DAYS:-14}"
@@ -14,10 +14,4 @@ echo "Created $name ($(du -h "/backups/$name" | cut -f1))"
 # Old copies are removed only after a new one exists.
 find /backups -name 'app-*.dump' -mtime "+$((days - 1))" -delete
 
-if [ -n "${BACKUP_REMOTE:-}" ]; then
-  rclone copyto "/backups/$name" "$BACKUP_REMOTE/$name"
-  rclone delete --min-age "${days}d" --include 'app-*.dump' "$BACKUP_REMOTE"
-  echo "Copied $name off the server"
-else
-  echo "WARNING: BACKUP_REMOTE is not set, so this backup exists only on this server" >&2
-fi
+offsite.sh

@@ -47,7 +47,7 @@ These steps are for Ubuntu 24.04 with at least 2 GB of memory. The build needs t
 7. **Check.** Open your domain, sign in and change the password. Then:
    ```sh
    docker compose ps            # everything is healthy; migrate is not listed because it has finished
-   docker compose logs backup   # "Copied app-… off the server"
+   docker compose logs backup   # "Copied the backups off the server"
    ```
 8. Remove `ADMIN_PASSWORD` from `.env`. It is not used again.
 
@@ -79,7 +79,7 @@ Migrations are not reversed. If the older version does not work with the newer d
 
 ## Back up and restore
 
-The `backup` service makes one backup a day, copies it off the server and keeps 14 days in both places. It is reported as unhealthy when the newest backup is more than 26 hours old. Backups contain personal data and password hashes, so keep the bucket private.
+The `backup` service makes one backup a day, copies it off the server and keeps 14 days in both places. It is reported as unhealthy when the newest backup or off-site copy is more than 26 hours old. Backups contain personal data and password hashes, so keep the bucket private.
 
 ```sh
 docker compose exec backup backup.sh          # make one now
