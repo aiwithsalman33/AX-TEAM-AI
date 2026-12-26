@@ -1,5 +1,6 @@
-# For Dokploy, which has its own proxy for the domain and HTTPS. Set the domain
-# in Dokploy to the service "team-app", port 3000. See the README.
+# For Dokploy, whose own proxy has ports 80 and 443 and handles HTTPS. It sends
+# visitors to Caddy on port 8080, and Caddy to the app. Set the domain in Dokploy
+# to the service "team-caddy", port 8080. See the README.
 #
 # Service names are unique because Dokploy's shared network resolves them
 # across projects.
@@ -71,6 +72,28 @@ services:
     depends_on:
       team-db: { condition: service_healthy }
       team-migrate: { condition: service_completed_successfully }
+
+  team-caddy:
+    <<: *service
+    build: docker/caddy
+    restart: unless-stopped
+    environment:
+      XDG_DATA_HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
+    # Not published on the server: signing in needs HTTPS, which Dokploy adds.
+    expose: ["8080"]
+    networks: [default]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
+    depends_on:
+      team-app: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   team-backup:
     <<: *service

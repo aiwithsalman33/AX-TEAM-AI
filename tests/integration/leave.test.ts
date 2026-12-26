@@ -90,14 +90,19 @@ describe("balances", () => {
     expect(await entitlement(`${year}-10-15`)).toBe(3);
     expect(await entitlement(`${year + 1}-01-01`)).toBe(0);
 
-    // Last year ended with 40 days of earned leave and 5 of casual leave.
+    // Last year ended with 40 days of earned leave and 5 of casual leave. In one transaction,
+    // because users created by other test files open leave accounts for everyone.
+    const setup = await owner.connect();
+    await setup.query("begin");
+    await setup.query("update profiles set joining_date = '2020-01-01' where user_id = $1", [user]);
     for (const [type, amount] of [["Earned", 40], ["Casual", 5]] as const) {
-      await owner.query("delete from leave_ledger where account_id in (select id from leave_accounts where user_id = $1 and leave_type_id = $2)", [user, types[type]]);
-      await owner.query("delete from leave_accounts where user_id = $1 and leave_type_id = $2", [user, types[type]]);
-      const { rows: a } = await owner.query("insert into leave_accounts (user_id, leave_type_id, leave_year) values ($1, $2, $3) returning id", [user, types[type], year - 1]);
-      await owner.query("insert into leave_ledger (account_id, kind, amount) values ($1, 'adjustment', $2)", [a[0]!.id, amount]);
+      await setup.query("delete from leave_ledger where account_id in (select id from leave_accounts where user_id = $1 and leave_type_id = $2)", [user, types[type]]);
+      await setup.query("delete from leave_accounts where user_id = $1 and leave_type_id = $2", [user, types[type]]);
+      const { rows: a } = await setup.query("insert into leave_accounts (user_id, leave_type_id, leave_year) values ($1, $2, $3) returning id", [user, types[type], year - 1]);
+      await setup.query("insert into leave_ledger (account_id, kind, amount) values ($1, 'adjustment', $2)", [a[0]!.id, amount]);
     }
-    await owner.query("update profiles set joining_date = '2020-01-01' where user_id = $1", [user]);
+    await setup.query("commit");
+    setup.release();
     for (let i = 0; i < 2; i++) await query(user, "select app.ensure_leave_accounts()"); // running twice credits once
     expect(await balance(user, "Earned", rows[0]!.today)).toBe(12 + 30);
     expect(await balance(user, "Casual", rows[0]!.today)).toBe(12);

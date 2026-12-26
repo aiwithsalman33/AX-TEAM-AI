@@ -56,18 +56,18 @@ The database passwords are set when the database is first created. Changing them
 
 ## Install with Dokploy
 
-Dokploy has its own proxy for domains and HTTPS, so this uses `docker-compose.prod.yml`, which leaves out Caddy.
+Dokploy's own proxy has ports 80 and 443 and handles HTTPS. `docker-compose.prod.yml` therefore runs Caddy on port 8080 behind it: visitor → Dokploy → Caddy → app.
 
 1. Point your domain's DNS A record at the Dokploy server.
 2. In your project, create a **Compose** service of type Docker Compose. Choose this repository and the branch `main`, and set the compose path to `./docker-compose.prod.yml`.
 3. Open **Environment** and paste your variables: the same ones as in `.env.example`, with `SITE_ADDRESS` set to your domain without `https://`. Keep **Create .env file** on.
    For password reset by email, fill in the `SMTP_…` values. After deploying, test them under **Settings → Email** in the app.
-4. Under **Settings → Networking → Domains**, add the same domain: service `team-app`, port `3000`, HTTPS on, certificate Let's Encrypt.
+4. Under **Settings → Networking → Domains**, add the same domain: service `team-caddy`, port `8080`, HTTPS on, certificate Let's Encrypt.
 5. Deploy, sign in and change the password. Then remove `ADMIN_PASSWORD` from the environment.
 
 The database passwords are fixed at the first deployment. Do not use **Deploy with fresh volumes** or tick **Also delete its volumes**: both delete the database and the local backups.
 
-The service names differ in the commands below: use `team-app`, `team-db` and `team-backup`, and run them from the service's folder on the server with `-p <app name> -f docker-compose.prod.yml`.
+The service names differ in the commands below: use `team-app`, `team-db`, `team-caddy` and `team-backup`, and run them from the service's folder on the server with `-p <app name> -f docker-compose.prod.yml`.
 
 ## Update and roll back
 
@@ -123,24 +123,24 @@ Practise a restore a few times a year. A backup that was never restored is only 
 
 ## Develop and test
 
-Needs Node 24, pnpm and Docker.
+Needs Node 24 (which includes npm) and Docker.
 
 1. Create `.env` as above and uncomment the last four lines, replacing the names with the real passwords.
-2. `pnpm install`
+2. `npm ci`
 3. `docker compose -f compose.dev.yaml up -d --wait` starts a database on port 5433.
-4. `pnpm db:migrate`
-5. `pnpm dev`, then open http://localhost:3000
+4. `npm run db:migrate`
+5. `npm run dev`, then open http://localhost:3000
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | Unit, access-control and integration tests, on a throwaway PostgreSQL container |
-| `pnpm build` then `pnpm test:e2e` | Browser tests of the production build. Once: `pnpm exec playwright install chromium` |
-| `pnpm typecheck`, `pnpm lint` | Static checks |
+| `npm test` | Unit, access-control and integration tests, on a throwaway PostgreSQL container |
+| `npm run build` then `npm run test:e2e` | Browser tests of the production build. Once: `npx playwright install chromium` |
+| `npm run typecheck`, `npm run lint` | Static checks |
 
 Changing the database:
 
-1. Edit `src/db/schema` and run `pnpm db:generate --name what_changed`.
-2. A new table also needs grants and policies in a custom migration: `pnpm exec drizzle-kit generate --custom --name what_changed_security`. A test fails for any table without forced row-level security and a policy for each command.
+1. Edit `src/db/schema` and run `npm run db:generate -- --name what_changed`.
+2. A new table also needs grants and policies in a custom migration: `npx drizzle-kit generate --custom --name what_changed_security`. A test fails for any table without forced row-level security and a policy for each command.
 3. Never edit a migration that has been deployed.
 
 ## How it works

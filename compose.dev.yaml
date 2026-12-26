@@ -1,4 +1,4 @@
-# Database only, for `pnpm dev` on your own machine.
+# Database only, for `npm run dev` on your own machine.
 name: team-management-dev
 
 services:

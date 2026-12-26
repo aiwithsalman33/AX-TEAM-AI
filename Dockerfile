@@ -4,13 +4,12 @@ ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
 FROM base AS build
-RUN corepack enable
-COPY package.json pnpm-lock.yaml .npmrc ./
-RUN --mount=type=cache,target=/pnpm-store pnpm install --frozen-lockfile --store-dir=/pnpm-store
+COPY package.json package-lock.json .npmrc ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
-RUN pnpm build
+RUN npm run build
 # One self-contained file, so the final image needs no development packages.
-RUN pnpm exec esbuild scripts/migrate.ts --bundle --platform=node --format=esm --outfile=dist/migrate.mjs \
+RUN npx esbuild scripts/migrate.ts --bundle --platform=node --format=esm --outfile=dist/migrate.mjs \
       --external:pg-native \
       --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
 

@@ -1,0 +1,22 @@
+# Behind Dokploy's proxy, which handles the domain and HTTPS.
+{
+	admin off
+	auto_https off
+	servers {
+		# Only a proxy on a private network may state the visitor's address.
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+:8080 {
+	encode zstd gzip
+	header -Server
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy team-app:3000 {
+		# One address, because the login limits count per visitor.
+		header_up X-Forwarded-For {client_ip}
+	}
+}
