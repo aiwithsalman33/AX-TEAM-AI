@@ -102,8 +102,41 @@ describe("live board", () => {
     const casual = (await owner.query("select id from leave_types where name = 'Casual'")).rows[0]!.id;
     await owner.query("insert into leave_requests (user_id, leave_type_id, start_date, end_date, reason, status) values ($1, $2, $3, $3, 'x', 'approved')", [c.bob, casual, today]);
     const { board } = await withUser(c.managerB, (tx) => attendance.liveBoard(tx));
-    expect(board.map((r) => [r.id, r.status])).toEqual([[c.bob, "on_leave"]]);
+    expect(board.map((r) => [r.id, r.status])).toEqual([[c.managerB, "not_checked_in"], [c.bob, "on_leave"]]); // the manager is first
     const [day] = await withUser(c.bob, (tx) => attendance.attendanceDays(tx, today, today));
     expect(day!.kind).not.toBe("absent");
+  });
+});
+
+describe("managers", () => {
+  it("check in and out, and appear on the admin's board with their teams", async () => {
+    const own = await createCompany();
+    const me = own.managerA;
+    const state = () => withUser(me, (tx) => attendance.workState(tx, me));
+    expect((await state()).checkedInAt).toBeNull();
+    await withUser(me, (tx) => attendance.checkIn(tx, me));
+    expect(await state()).toMatchObject({ checkedInAt: expect.stringMatching(/\d/), remind: false });
+    const row = async (viewer: string) => (await withUser(viewer, (tx) => attendance.liveBoard(tx))).board.find((r) => r.id === me);
+    expect(await row(own.admin)).toMatchObject({ status: "working", role: "manager", team: "Team A" });
+    expect(await row(own.managerB)).toBeUndefined();
+    await withUser(me, (tx) => attendance.checkOut(tx, me));
+    expect(await row(own.admin)).toMatchObject({ status: "checked_out", checkOutAt: expect.any(Date) });
+    const ids = async (filter: attendance.PeopleFilter) => (await withUser(own.admin, (tx) => attendance.staff(tx, filter))).map((p) => p.id).sort();
+    const team = [own.managerA, own.alice, own.amir].sort();
+    expect(await ids({ teamId: own.teamA })).toEqual(team);
+    expect(await ids({ departmentId: own.deptA })).toEqual(team);
+  });
+
+  it("need an admin for their own corrections", async () => {
+    const own = await createCompany();
+    const times = { checkInAt: new Date("2026-02-10T04:00Z"), checkOutAt: new Date("2026-02-10T12:00Z"), breaks: [] };
+    await withUser(own.managerA, (tx) => attendance.requestCorrection(tx, own.managerA, null, times, "Forgot"));
+    const pending = (viewer: string, exceptUserId?: string) => withUser(viewer, (tx) => attendance.corrections(tx, { userId: own.managerA, pendingOnly: true, exceptUserId }));
+    expect(await pending(own.managerA, own.managerA)).toEqual([]);
+    expect(await pending(own.managerB)).toEqual([]);
+    const id = (await pending(own.admin))[0]!.request.id;
+    await expect(withUser(own.managerA, (tx) => attendance.decideCorrection(tx, id, "approved"))).rejects.toThrow();
+    await withUser(own.admin, (tx) => attendance.decideCorrection(tx, id, "approved"));
+    expect(await withUser(own.managerA, (tx) => attendance.sessionsBetween(tx, "2026-02-10", "2026-02-10", own.managerA))).toHaveLength(1);
   });
 });

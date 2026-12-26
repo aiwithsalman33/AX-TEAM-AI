@@ -1,26 +1,37 @@
 import { ActionButton, ActionForm, FormDialog } from "@/components/action-form";
 import { TextField } from "@/components/fields";
-import { DataTable, StatusTag, Tag } from "@/components/page";
+import { DataTable, Person, StatusTag, Tag, TextLink } from "@/components/page";
 import { DAY_LABELS } from "@/features/reports/service";
 import { formatDate, formatDateTime, formatDuration, formatTime, toLocalDateTime } from "@/lib/time";
-import { cancelCorrectionAction, decideCorrectionAction } from "./actions";
-import type { CorrectionDefaults } from "./correction-form";
+import { adminCorrectAction, cancelCorrectionAction, decideCorrectionAction } from "./actions";
+import { type CorrectionDefaults, CorrectionForm } from "./correction-form";
 import type { attendanceHistory, corrections, LiveRow, loginHistory } from "./service";
 import { type DaySummary, sessionStatus, sessionTotals, type WorkSession } from "./summary";
 
-export function LiveBoard({ rows, timezone }: { rows: LiveRow[]; timezone: string }) {
+/** `base` is the address of the page with a person's details. */
+export function LiveBoard({ rows, timezone, base }: { rows: LiveRow[]; timezone: string; base: string }) {
   return (
     <DataTable
-      head={["Name", "Team", "Status", "Check in", "Hours today", "Break", "Current task"]}
-      empty="There are no employees here yet."
+      head={["Name", "Team", "Status", "Check in", "Check out", "Hours today", "Break", "Current task"]}
+      empty="There is nobody here yet."
       rows={rows.map((r) => ({
         key: r.id,
         cells: [
-          <span key="n" className="font-medium">{r.name}</span>, r.team, <StatusTag key="s" value={r.status} />, formatTime(r.checkInAt, timezone),
+          <Person key="n" name={r.name} detail={r.role === "manager" ? "Manager" : r.department} href={`${base}/${r.id}`} />, r.team, <StatusTag key="s" value={r.status} />,
+          formatTime(r.checkInAt, timezone), formatTime(r.checkOutAt, timezone),
           formatDuration(r.workedMs), formatDuration(r.breakMs), r.currentTask ? <span key="t" className="block max-w-56 truncate">{r.currentTask}</span> : "–",
         ],
       }))}
     />
+  );
+}
+
+export function MissedCheckOut({ dates, href }: { dates: string[]; href: string }) {
+  if (dates.length === 0) return null;
+  return (
+    <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+      You did not check out on {dates.map(formatDate).join(", ")}. Those hours are not counted yet. <TextLink href={href}>Request a correction</TextLink>
+    </div>
   );
 }
 
@@ -32,19 +43,22 @@ export const correctionDefaults = (s: WorkSession, timezone: string): Correction
   breaks: s.breaks.map((b) => ({ start: toLocalDateTime(b.startAt, timezone), end: b.endAt ? toLocalDateTime(b.endAt, timezone) : "" })),
 });
 
-export function SessionTable({ sessions, timezone, now, action, empty }: {
-  sessions: WorkSession[]; timezone: string; now: Date; action?: (s: WorkSession) => React.ReactNode; empty: string;
+type Session = WorkSession & { userId: string };
+
+/** With `names`, the first column says whose session it is. */
+export function SessionTable({ sessions, timezone, now, action, empty, names }: {
+  sessions: Session[]; timezone: string; now: Date; action?: (s: Session) => React.ReactNode; empty: string; names?: Map<string, string>;
 }) {
   return (
     <DataTable
-      head={["Date", "Check in", "Check out", "Break", "Worked", "Status", ...(action ? [""] : [])]}
+      head={[...(names ? ["Name"] : []), "Date", "Check in", "Check out", "Break", "Worked", "Status", ...(action ? [""] : [])]}
       empty={empty}
       rows={sessions.map((s) => {
         const totals = sessionTotals(s, now);
         return {
           key: s.id,
           cells: [
-            formatDate(s.workDate), formatTime(s.checkInAt, timezone), formatTime(s.checkOutAt, timezone), formatDuration(totals.breakMs),
+            ...(names ? [names.get(s.userId)] : []), formatDate(s.workDate), formatTime(s.checkInAt, timezone), formatTime(s.checkOutAt, timezone), formatDuration(totals.breakMs),
             sessionStatus(s) === "needs_correction" ? "–" : formatDuration(totals.workedMs), <StatusTag key="s" value={sessionStatus(s)} />,
             ...(action ? [action(s)] : []),
           ],
@@ -54,9 +68,18 @@ export function SessionTable({ sessions, timezone, now, action, empty }: {
   );
 }
 
+/** For an admin. The old times are kept in the history. */
+export function CorrectSession({ session, userId, name, timezone }: { session: WorkSession; userId: string; name: string; timezone: string }) {
+  return (
+    <FormDialog trigger="Correct" title={`Correct ${name}'s session`} description="The old times are kept in the history.">
+      <CorrectionForm action={adminCorrectAction} submit="Save correction" userId={userId} defaults={correctionDefaults(session, timezone)} />
+    </FormDialog>
+  );
+}
+
 const KIND_TONE = { present: "good", absent: "bad", on_leave: "info", holiday: "muted", weekly_off: "muted", upcoming: "muted", needs_correction: "bad" } as const;
 
-export function DayTable({ days, timezone }: { days: (DaySummary & { userId?: string; name?: string })[]; timezone: string }) {
+export function DayTable({ days, timezone, base }: { days: (DaySummary & { userId?: string; name?: string })[]; timezone: string; base?: string }) {
   const named = days.some((d) => d.name);
   return (
     <DataTable
@@ -65,7 +88,7 @@ export function DayTable({ days, timezone }: { days: (DaySummary & { userId?: st
       rows={days.map((d) => ({
         key: `${d.userId}${d.date}`,
         cells: [
-          formatDate(d.date), ...(named ? [d.name] : []), <Tag key="k" tone={KIND_TONE[d.kind]}>{DAY_LABELS[d.kind]}</Tag>,
+          formatDate(d.date), ...(named ? [base ? <TextLink key="n" href={`${base}/${d.userId}`}>{d.name}</TextLink> : d.name] : []), <Tag key="k" tone={KIND_TONE[d.kind]}>{DAY_LABELS[d.kind]}</Tag>,
           formatTime(d.firstCheckIn, timezone), formatTime(d.lastCheckOut, timezone), formatDuration(d.workedMs), formatDuration(d.breakMs),
           <span key="f" className="flex gap-1">{d.late && <Tag tone="warn">Late</Tag>}{d.earlyExit && <Tag tone="warn">Early exit</Tag>}{d.leave && d.leave !== "full" && <Tag tone="info">Half-day leave</Tag>}{d.holiday}</span>,
         ],

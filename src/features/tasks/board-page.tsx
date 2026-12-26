@@ -4,7 +4,7 @@ import { SelectField } from "@/components/fields";
 import { Empty, PageTitle, StatusTag, Tag, TextLink } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { withUser } from "@/db/client";
-import { clock, employees } from "@/features/attendance/service";
+import { clock, staff } from "@/features/attendance/service";
 import { listTeams } from "@/features/people/service";
 import type { CurrentUser } from "@/lib/session";
 import { formatDate } from "@/lib/time";
@@ -22,12 +22,12 @@ export async function TaskBoardPage({ user, teamId }: { user: CurrentUser; teamI
     if (!canManage) return { today, teams: [], members: [], items: (await myTasks(tx, user.id)).map((task) => ({ task, team: null as string | null, assignee: null as string | null })) };
     const teams = await listTeams(tx);
     const selected = teams.find((t) => t.id === teamId)?.id;
-    return { today, teams, members: await employees(tx), items: await listTasks(tx, { teamId: selected }) };
+    return { today, teams, members: (await staff(tx)).filter((p) => p.role === "employee"), items: await listTasks(tx, { teamId: selected, recent: true }) };
   });
   return (
     <>
       <AutoRefresh />
-      <PageTitle title={canManage ? "Tasks" : "My tasks"}>
+      <PageTitle title={canManage ? "Tasks" : "My tasks"} description="Completed tasks stay here for 30 days. After that, find them in Reports.">
         {teams.length > 0 && (
           <FormDialog trigger="New task" title="New task" variant="default" size="default">
             <TaskForm teams={teams.map((t) => ({ id: t.id, label: `${t.department}: ${t.name}` }))} members={members} />

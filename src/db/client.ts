@@ -14,7 +14,7 @@ const globalForDb = globalThis as unknown as { appDb?: Database };
 // Not exported: business data is only reachable through withUser().
 function database(): Database {
   if (!globalForDb.appDb) {
-    const pool = new Pool({ connectionString: env().DATABASE_URL, max: 10, connectionTimeoutMillis: 5_000 });
+    const pool = new Pool({ connectionString: env().DATABASE_URL, max: 8, connectionTimeoutMillis: 5_000 });
     // Without a listener, a database restart would crash the app.
     pool.on("error", (error) => console.error("Idle database connection lost", error.message));
     globalForDb.appDb = drizzle(pool, { schema, casing: "snake_case" });

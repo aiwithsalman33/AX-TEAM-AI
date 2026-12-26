@@ -1,10 +1,13 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
+import { CHECKED_OUT_NOTE } from "@/components/checked-out-note";
 import { Field } from "@/components/fields";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/components/use-hydrated";
 
 export function LoginForm() {
+  const hydrated = useHydrated();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,6 +22,7 @@ export function LoginForm() {
       body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
     }).catch(() => null);
     if (response?.ok) {
+      sessionStorage.removeItem(CHECKED_OUT_NOTE);
       // A full load, so no page cached for another user survives.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/");
@@ -37,7 +41,7 @@ export function LoginForm() {
       <Field label="Email" name="email" type="email" autoComplete="username" required />
       <Field label="Password" name="password" type="password" autoComplete="current-password" required />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" size="lg" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</Button>
+      <Button type="submit" size="lg" disabled={!hydrated || pending}>{pending ? "Signing in…" : "Sign in"}</Button>
     </form>
   );
 }

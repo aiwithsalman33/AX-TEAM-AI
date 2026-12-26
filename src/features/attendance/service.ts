@@ -1,21 +1,33 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import {
   attendanceChanges, authEvents, breaks, companySettings, correctionRequests, departments, holidays, leaveRequests,
   profiles, shiftSettings, tasks, teams, workSessions,
 } from "@/db/schema";
 import { UserError } from "@/lib/errors";
-import { datesBetween, toLocalDate } from "@/lib/time";
-import { type DayPart, type DaySummary, sessionStatus, summariseDay, type WorkSession, type WorkStatus } from "./summary";
+import { datesBetween, formatDuration, formatTime, startOfMonth, startOfWeek, toLocalDate } from "@/lib/time";
+import { type DayPart, type DaySummary, sessionStatus, sessionTotals, shiftFor, shiftLengthMs, summariseDay, type WorkSession, type WorkStatus } from "./summary";
+
+/** Runs a query once per transaction, for values that several functions of one page need. */
+function oncePerTx<T>(load: (tx: Tx) => Promise<T>) {
+  const results = new WeakMap<Tx, Promise<T>>();
+  return (tx: Tx) => {
+    let result = results.get(tx);
+    if (!result) results.set(tx, (result = load(tx)));
+    return result;
+  };
+}
 
 /** The database clock. Never use the browser's or the app server's. */
-export async function clock(tx: Tx) {
+export const clock = oncePerTx(async (tx) => {
   const { rows } = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);
   const [settings] = await tx.select().from(companySettings);
   if (!rows[0] || !settings) throw new Error("Company settings are missing");
   const now = new Date(rows[0].now);
   return { now, timezone: settings.timezone, today: toLocalDate(now, settings.timezone) };
-}
+});
+
+const allShifts = oncePerTx(async (tx) => tx.select().from(shiftSettings));
 
 export async function flagStaleSessions(tx: Tx) {
   await tx.execute(sql`select app.flag_stale_sessions()`);
@@ -37,7 +49,7 @@ export async function openSession(tx: Tx, userId: string) {
 
 export async function checkIn(tx: Tx, userId: string) {
   await flagStaleSessions(tx);
-  // The database sets the time and allows one open session per employee.
+  // The database sets the time and allows one open session per person.
   await tx.insert(workSessions).values({ userId, workDate: sql`current_date`, checkInAt: sql`now()` });
 }
 
@@ -75,6 +87,11 @@ export async function sessionsBetween(tx: Tx, from: string, to: string, userId?:
   return withBreaks(tx, rows);
 }
 
+/** Sessions without a check-out that nobody has corrected yet. */
+export async function forgottenCheckOuts(tx: Tx) {
+  return withBreaks(tx, await tx.select().from(workSessions).where(and(isNull(workSessions.checkOutAt), isNotNull(workSessions.flaggedAt))).orderBy(desc(workSessions.checkInAt)).limit(50));
+}
+
 export async function approvedLeaveBetween(tx: Tx, from: string, to: string, userId?: string) {
   return tx
     .select({ userId: leaveRequests.userId, startDate: leaveRequests.startDate, endDate: leaveRequests.endDate, dayPart: leaveRequests.dayPart })
@@ -92,34 +109,42 @@ export type PeopleFilter = { departmentId?: string; teamId?: string; userId?: st
 
 const peopleWhere = (f: PeopleFilter) =>
   and(
-    eq(profiles.role, "employee"),
-    f.departmentId ? eq(teams.departmentId, f.departmentId) : undefined,
-    f.teamId ? eq(profiles.teamId, f.teamId) : undefined,
+    ne(profiles.role, "admin"),
+    f.departmentId ? sql`(${teams.departmentId} = ${f.departmentId} or exists (select 1 from team_managers m join teams mt on mt.id = m.team_id
+      where m.manager_id = ${profiles.userId} and mt.department_id = ${f.departmentId}))` : undefined,
+    f.teamId ? sql`(${profiles.teamId} = ${f.teamId} or exists (select 1 from team_managers m where m.manager_id = ${profiles.userId} and m.team_id = ${f.teamId}))` : undefined,
     f.userId ? eq(profiles.userId, f.userId) : undefined,
   );
 
-export async function employees(tx: Tx, filter: PeopleFilter = {}, includeInactive = false) {
+/** A manager belongs to no team, so the teams they manage are shown instead. */
+const teamLabel = sql<string>`coalesce(${teams.name}, (select string_agg(mt.name, ', ' order by mt.name)
+  from team_managers m join teams mt on mt.id = m.team_id where m.manager_id = ${profiles.userId}), '–')`;
+const departmentLabel = sql<string>`coalesce(${departments.name}, (select string_agg(distinct md.name, ', ')
+  from team_managers m join teams mt on mt.id = m.team_id join departments md on md.id = mt.department_id where m.manager_id = ${profiles.userId}), '–')`;
+
+/** Everyone who checks in: employees and managers. */
+export async function staff(tx: Tx, filter: PeopleFilter = {}, includeInactive = false) {
   return tx
     .select({
-      id: profiles.userId, name: profiles.name, teamId: profiles.teamId, team: teams.name, department: departments.name,
+      id: profiles.userId, name: profiles.name, role: profiles.role, email: profiles.email, phone: profiles.phone, teamId: profiles.teamId, team: teamLabel, department: departmentLabel,
       joiningDate: profiles.joiningDate, createdAt: profiles.createdAt, deactivatedAt: profiles.deactivatedAt,
     })
     .from(profiles)
-    .innerJoin(teams, eq(teams.id, profiles.teamId))
-    .innerJoin(departments, eq(departments.id, teams.departmentId))
+    .leftJoin(teams, eq(teams.id, profiles.teamId))
+    .leftJoin(departments, eq(departments.id, teams.departmentId))
     .where(and(peopleWhere(filter), includeInactive ? undefined : isNull(profiles.deactivatedAt)))
-    .orderBy(asc(departments.name), asc(teams.name), asc(profiles.name));
+    .orderBy(desc(eq(profiles.role, "manager")), asc(departments.name), asc(teams.name), asc(profiles.name));
 }
 
-/** One summary per employee and day, for the people the current user may see. */
+/** One summary per person and day, for the people the current user may see. */
 export async function attendanceDays(tx: Tx, from: string, to: string, filter: PeopleFilter = {}) {
   const { now, timezone, today } = await clock(tx);
   const last = to < today ? to : today;
   if (from > last) return [];
-  const people = await employees(tx, filter, true);
+  const people = await staff(tx, filter, true);
   const sessions = Map.groupBy(await sessionsBetween(tx, from, last, filter.userId), (s) => s.userId);
   const leave = Map.groupBy(await approvedLeaveBetween(tx, from, last, filter.userId), (l) => l.userId);
-  const shifts = await tx.select().from(shiftSettings);
+  const shifts = await allShifts(tx);
   const holidayNames = new Map((await tx.select().from(holidays)).map((h) => [h.date, h.name]));
   const result: (DaySummary & { userId: string; name: string; team: string; department: string })[] = [];
   for (const person of people) {
@@ -147,14 +172,14 @@ export type LiveStatus = WorkStatus | "on_leave";
 export async function liveBoard(tx: Tx, filter: PeopleFilter = {}) {
   await flagStaleSessions(tx);
   const { now, timezone, today } = await clock(tx);
-  const people = await employees(tx, filter);
+  const people = await staff(tx, filter);
   // Includes sessions that started yesterday and are still open.
   const rows = await tx.select().from(workSessions).where(or(eq(workSessions.workDate, today), isOpen)).orderBy(asc(workSessions.checkInAt));
   const sessions = Map.groupBy(await withBreaks(tx, rows), (s) => s.userId);
   const leave = Map.groupBy(await approvedLeaveBetween(tx, today, today), (l) => l.userId);
   const current = await tx
     .select({ assigneeId: tasks.assigneeId, title: tasks.title })
-    .from(tasks).where(and(eq(tasks.status, "in_progress"), isNull(tasks.archivedAt))).orderBy(asc(tasks.updatedAt));
+    .from(tasks).where(and(inArray(tasks.assigneeId, people.map((p) => p.id)), eq(tasks.status, "in_progress"), isNull(tasks.archivedAt))).orderBy(asc(tasks.updatedAt));
   const taskOf = new Map(current.map((t) => [t.assigneeId, t.title]));
   const board = people.map((person) => {
     const own = sessions.get(person.id) ?? [];
@@ -163,7 +188,7 @@ export async function liveBoard(tx: Tx, filter: PeopleFilter = {}) {
     let status: LiveStatus = latest ? sessionStatus(latest) : "not_checked_in";
     if (!latest && leaveOn(today, leave.get(person.id) ?? [])) status = "on_leave";
     return {
-      ...person, status, checkInAt: day.firstCheckIn, workedMs: day.workedMs, breakMs: day.breakMs,
+      ...person, status, checkInAt: day.firstCheckIn, checkOutAt: latest?.checkOutAt ?? null, workedMs: day.workedMs, breakMs: day.breakMs,
       currentTask: taskOf.get(person.id) ?? null,
     };
   });
@@ -198,13 +223,13 @@ export async function adminCorrect(tx: Tx, userId: string, sessionId: string | n
     ${JSON.stringify(breaksJson(times))}::jsonb, ${reason})`);
 }
 
-export async function corrections(tx: Tx, options: { userId?: string; pendingOnly?: boolean } = {}) {
+export async function corrections(tx: Tx, options: { userId?: string; exceptUserId?: string; pendingOnly?: boolean } = {}) {
   return tx
     .select({ request: correctionRequests, name: profiles.name, session: workSessions })
     .from(correctionRequests)
     .innerJoin(profiles, eq(profiles.userId, correctionRequests.userId))
     .leftJoin(workSessions, eq(workSessions.id, correctionRequests.sessionId))
-    .where(and(options.userId ? eq(correctionRequests.userId, options.userId) : undefined, options.pendingOnly ? eq(correctionRequests.status, "pending") : undefined))
+    .where(and(options.userId ? eq(correctionRequests.userId, options.userId) : undefined, options.exceptUserId ? ne(correctionRequests.userId, options.exceptUserId) : undefined, options.pendingOnly ? eq(correctionRequests.status, "pending") : undefined))
     .orderBy(desc(correctionRequests.createdAt)).limit(100);
 }
 
@@ -215,9 +240,64 @@ export async function attendanceHistory(tx: Tx) {
     .orderBy(desc(attendanceChanges.changedAt)).limit(100);
 }
 
-export async function loginHistory(tx: Tx, limit = 100) {
+export async function loginHistory(tx: Tx, limit = 100, userId?: string) {
   return tx
     .select({ id: authEvents.id, name: profiles.name, type: authEvents.type, at: authEvents.createdAt, ipAddress: authEvents.ipAddress })
     .from(authEvents).innerJoin(profiles, eq(profiles.userId, authEvents.userId))
+    .where(userId ? eq(authEvents.userId, userId) : undefined)
     .orderBy(desc(authEvents.createdAt)).limit(limit);
 }
+
+/** What the page frame shows: today's check-in and check-out, and whether to remind the user to check in. */
+export async function workState(tx: Tx, userId: string) {
+  const { now, today, timezone } = await clock(tx);
+  const rows = await tx.select().from(workSessions).where(and(eq(workSessions.userId, userId), or(eq(workSessions.workDate, today), isOpen))).orderBy(asc(workSessions.checkInAt));
+  const sessions = await withBreaks(tx, rows);
+  const open = sessions.find((s) => !s.checkOutAt && !s.flaggedAt);
+  const worked = formatDuration(sessions.reduce((sum, s) => sum + sessionTotals(s, now).workedMs, 0));
+  let remind = false;
+  if (sessions.length === 0) {
+    const day = summariseDay({
+      date: today, today, sessions, timezone, now, shifts: await allShifts(tx),
+      leave: leaveOn(today, await approvedLeaveBetween(tx, today, today, userId)),
+      holiday: (await tx.select().from(holidays).where(eq(holidays.date, today)))[0]?.name,
+    });
+    remind = day.kind === "upcoming"; // not on a day off or on leave
+  }
+  return { checkedInAt: open ? formatTime(open.checkInAt, timezone) : null, time: formatTime(now, timezone), worked, remind };
+}
+
+export type WorkState = Awaited<ReturnType<typeof workState>>;
+
+/** The user's own day, week and month, for their first page. */
+export async function myDay(tx: Tx, userId: string) {
+  await flagStaleSessions(tx);
+  const { now, timezone, today } = await clock(tx);
+  const week = startOfWeek(today);
+  const month = startOfMonth(today);
+  const days = await attendanceDays(tx, week < month ? week : month, today, { userId });
+  const open = await openSession(tx, userId);
+  const sessions = await sessionsBetween(tx, today, today, userId);
+  // A session that began before midnight is still today's work.
+  if (open && open.workDate !== today) sessions.unshift({ ...open, userId });
+  const shift = shiftFor(today, await allShifts(tx));
+  const totals = sessions.map((s) => sessionTotals(s, now));
+  const latest = sessions.at(-1);
+  const status: WorkStatus = open ? sessionStatus(open) : latest?.checkOutAt ? "checked_out" : "not_checked_in";
+  return {
+    now, timezone, today, sessions,
+    clock: {
+      status, loadedAt: now.toISOString(), shiftMs: shift ? shiftLengthMs(shift) : 0,
+      workedMs: totals.reduce((n, t) => n + t.workedMs, 0), breakMs: totals.reduce((n, t) => n + t.breakMs, 0),
+      checkedInAt: sessions[0] ? formatTime(sessions[0].checkInAt, timezone) : null,
+      checkedOutAt: !open && latest?.checkOutAt ? formatTime(latest.checkOutAt, timezone) : null,
+    },
+    week: totalsOf(days.filter((d) => d.date >= week)), month: totalsOf(days.filter((d) => d.date >= month)),
+    flagged: days.filter((d) => d.kind === "needs_correction").map((d) => d.date),
+  };
+}
+
+export const totalsOf = (days: DaySummary[]) => ({
+  workedMs: days.reduce((n, d) => n + d.workedMs, 0), present: days.filter((d) => d.kind === "present").length,
+  late: days.filter((d) => d.late).length, absent: days.filter((d) => d.kind === "absent").length,
+});

@@ -1,12 +1,12 @@
 import { ActionButton, ActionForm, FormDialog } from "@/components/action-form";
 import { SelectField, TextField } from "@/components/fields";
-import { DataTable, Empty, Section, Stat, StatGrid, StatusTag, Tag } from "@/components/page";
+import { DataTable, Empty, Person, Section, Stat, StatGrid, StatusTag, Tag } from "@/components/page";
 import { withUser } from "@/db/client";
 import type { CurrentUser } from "@/lib/session";
-import { addDays, datesBetween, formatDate, isoWeekday } from "@/lib/time";
+import { addDays, datesBetween, formatDate, formatDateTime, isoWeekday } from "@/lib/time";
 import { cancelLeaveAction, decideCancellationAction, decideLeaveAction, overrideLeaveAction } from "./actions";
 import { ApplyForm } from "./apply-form";
-import { balances, currentLeaveYear, leaveCalendar, type LeaveToDecide, listLeave } from "./service";
+import { type allBalances, balances, currentLeaveYear, leaveCalendar, type LeaveToDecide, listLeave } from "./service";
 
 type Item = Awaited<ReturnType<typeof listLeave>>[number];
 const PART = { full: "", first_half: ", first half", second_half: ", second half" };
@@ -26,6 +26,17 @@ const Status = ({ request }: { request: Item["request"] }) => (
   <span className="flex gap-1"><StatusTag value={request.status} />{request.status === "approved" && request.cancellationRequestedAt && <Tag tone="warn">Cancellation requested</Tag>}</span>
 );
 
+/** Who approved or rejected a request, and when. */
+function Decision({ item: { request, decidedBy }, timezone }: { item: Item; timezone: string }) {
+  if (!request.decidedAt) return <span className="text-muted-foreground">{request.status === "pending" ? "Waiting" : "–"}</span>;
+  return (
+    <span className="block">
+      {decidedBy ?? "–"} {request.isOverride && <Tag tone="warn">Override</Tag>}
+      <span className="block text-xs text-muted-foreground">{formatDateTime(request.decidedAt, timezone)}</span>
+    </span>
+  );
+}
+
 /** Balances, the application form and the user's own requests. */
 export async function MyLeave({ user }: { user: CurrentUser }) {
   const { own, requests } = await withUser(user.id, async (tx) => ({
@@ -42,11 +53,11 @@ export async function MyLeave({ user }: { user: CurrentUser }) {
       </StatGrid>
       <Section title="My requests" action={<FormDialog trigger="Apply for leave" title="Apply for leave" variant="default"><ApplyForm types={types} /></FormDialog>}>
         <DataTable
-          head={["Dates", "Type", "Days", "Reason", "Status", ""]} empty="You have not applied for leave."
+          head={["Dates", "Type", "Days", "Reason", "Status", "Decided by", ""]} empty="You have not applied for leave."
           rows={requests.map((r) => ({
             key: r.request.id,
             cells: [
-              dates(r.request), r.type, r.days, <Reason key="r" request={r.request} />, <Status key="s" request={r.request} />,
+              dates(r.request), r.type, r.days, <Reason key="r" request={r.request} />, <Status key="s" request={r.request} />, <Decision key="d" item={r} timezone={user.timezone} />,
               (r.request.status === "pending" || (r.request.status === "approved" && !r.request.cancellationRequestedAt)) && (
                 <ActionButton key="c" action={cancelLeaveAction} values={{ id: r.request.id }} variant="outline" size="sm" confirm={r.request.status === "approved" ? "Ask to cancel this approved leave? It stays approved until this is accepted." : "Cancel this request?"}>Cancel</ActionButton>
               ),
@@ -60,7 +71,8 @@ export async function MyLeave({ user }: { user: CurrentUser }) {
 
 const Hidden = ({ values }: { values: Record<string, string> }) => <>{Object.entries(values).map(([n, v]) => <input key={n} type="hidden" name={n} value={v} />)}</>;
 
-export function LeaveDecisions({ items, isAdmin }: { items: LeaveToDecide[]; isAdmin: boolean }) {
+/** `base` is the address of the page with a person's details. */
+export function LeaveDecisions({ items, isAdmin, base }: { items: LeaveToDecide[]; isAdmin: boolean; base: string }) {
   return (
     <DataTable
       head={["Name", "Dates", "Type", "Days", "Reason", "Status", ""]} empty="No requests are waiting."
@@ -70,7 +82,7 @@ export function LeaveDecisions({ items, isAdmin }: { items: LeaveToDecide[]; isA
         return {
           key: id,
           cells: [
-            <span key="n" className="block"><span className="font-medium">{r.name}</span>{r.team && <span className="block text-xs text-muted-foreground">{r.team}</span>}</span>,
+            <Person key="n" name={r.name} detail={r.team ?? "Manager"} href={`${base}/${r.request.userId}`} />,
             <span key="d" className="block">{dates(r.request)}{r.overlaps.length > 0 && <span className="block text-amber-800">Also away: {r.overlaps.join(", ")}</span>}</span>,
             r.type, r.days, <Reason key="r" request={r.request} />, <Status key="s" request={r.request} />,
             managerDecides ? <OverrideButton key="o" id={id} name={r.name} /> : r.request.status === "approved" ? (
@@ -105,15 +117,51 @@ export function OverrideButton({ id, name }: { id: string; name: string }) {
   );
 }
 
-export function LeaveTable({ items, admin = false }: { items: Item[]; admin?: boolean }) {
+/** Every request with its reason, decision, approver and time. Without `base`, the names are left out. */
+export function LeaveTable({ items, admin = false, base, timezone }: { items: Item[]; admin?: boolean; base?: string; timezone: string }) {
   return (
     <DataTable
-      head={["Name", "Dates", "Type", "Days", "Reason", "Status", ...(admin ? [""] : [])]} empty="There is no leave in this period."
+      head={[...(base ? ["Name"] : []), "Dates", "Type", "Days", "Requested", "Reason", "Status", "Decided by", ...(admin ? [""] : [])]} empty="There is no leave to show."
       rows={items.map((r) => ({
         key: r.request.id,
-        cells: [r.name, dates(r.request), r.type, r.days, <Reason key="r" request={r.request} />, <Status key="s" request={r.request} />, ...(admin ? [<OverrideButton key="o" id={r.request.id} name={r.name} />] : [])],
+        cells: [
+          ...(base ? [<Person key="n" name={r.name} detail={r.team ?? "Manager"} href={`${base}/${r.request.userId}`} />] : []),
+          dates(r.request), r.type, r.days, formatDateTime(r.request.createdAt, timezone), <Reason key="r" request={r.request} />, <Status key="s" request={r.request} />,
+          <Decision key="d" item={r} timezone={timezone} />, ...(admin ? [<OverrideButton key="o" id={r.request.id} name={r.name} />] : []),
+        ],
       }))}
     />
+  );
+}
+
+/** Days left, with days used, for each person and leave type. */
+export function BalanceTable({ balances: { types, people }, base }: { balances: Awaited<ReturnType<typeof allBalances>>; base: string }) {
+  return (
+    <DataTable
+      head={["Name", ...types.map((t) => t.name)]} empty="There is nobody here yet."
+      rows={people.map((p) => ({
+        key: p.id,
+        cells: [
+          <Person key="n" name={p.name} detail={p.team ?? "Manager"} href={`${base}/${p.id}`} />,
+          ...p.days.map((d, i) => <span key={i} className="block tabular-nums">{d.left === null ? "No limit" : `${d.left} left`}<span className="block text-xs text-muted-foreground">{d.used} used</span></span>),
+        ],
+      }))}
+    />
+  );
+}
+
+/** People on approved leave today and soon, first day first. */
+export function AwayList({ items, today, base }: { items: Item[]; today: string; base: string }) {
+  if (items.length === 0) return <Empty>Nobody is away in the next 7 days.</Empty>;
+  return (
+    <ul className="grid gap-3">
+      {items.toSorted((a, b) => a.request.startDate.localeCompare(b.request.startDate)).map((r) => (
+        <li key={r.request.id} className="flex items-center justify-between gap-3">
+          <Person name={r.name} detail={`${r.type}, ${dates(r.request)}`} href={`${base}/${r.request.userId}`} />
+          {r.request.startDate <= today ? <Tag tone="info">Away today</Tag> : <Tag>Soon</Tag>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

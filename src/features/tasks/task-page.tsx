@@ -4,7 +4,7 @@ import { ActionButton, ActionForm, FormDialog } from "@/components/action-form";
 import { Field, TextField } from "@/components/fields";
 import { Empty, PageTitle, Section, StatusTag, Tag, TextLink } from "@/components/page";
 import { withUser } from "@/db/client";
-import { clock, employees } from "@/features/attendance/service";
+import { clock, staff } from "@/features/attendance/service";
 import { listTeams } from "@/features/people/service";
 import type { CurrentUser } from "@/lib/session";
 import { formatDate, formatDateTime } from "@/lib/time";
@@ -18,7 +18,7 @@ export async function TaskPage({ user, id }: { user: CurrentUser; id: string }) 
   const canManage = user.role !== "employee";
   const data = await withUser(user.id, async (tx) => ({
     detail: await taskDetail(tx, id), ...(await clock(tx)),
-    teams: canManage ? await listTeams(tx) : [], members: canManage ? await employees(tx) : [],
+    teams: canManage ? await listTeams(tx) : [], members: canManage ? (await staff(tx)).filter((p) => p.role === "employee") : [],
   }));
   if (!data.detail || data.detail.task.archivedAt) notFound();
   const { task, comments, links, history, nameOf } = data.detail;

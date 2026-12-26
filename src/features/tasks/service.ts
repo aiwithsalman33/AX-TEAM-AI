@@ -41,7 +41,10 @@ export async function removeLink(tx: Tx, id: string) {
   if (removed.length === 0) throw new UserError("You cannot remove this link.");
 }
 
-export type TaskFilter = { teamId?: string; departmentId?: string; assigneeId?: string; from?: string; to?: string };
+export type TaskFilter = { teamId?: string; departmentId?: string; assigneeId?: string; from?: string; to?: string; recent?: boolean };
+
+/** Leaves out tasks that were completed long ago. They stay in the reports. */
+const isRecent = sql`(${tasks.status} <> 'completed' or ${tasks.updatedAt} > now() - interval '30 days')`;
 
 /** `from` and `to` filter by creation date in the company timezone. */
 export async function listTasks(tx: Tx, filter: TaskFilter = {}, timezone = "UTC") {
@@ -61,6 +64,7 @@ export async function listTasks(tx: Tx, filter: TaskFilter = {}, timezone = "UTC
       filter.teamId ? eq(tasks.teamId, filter.teamId) : undefined,
       filter.departmentId ? eq(teams.departmentId, filter.departmentId) : undefined,
       filter.assigneeId ? eq(tasks.assigneeId, filter.assigneeId) : undefined,
+      filter.recent ? isRecent : undefined,
       filter.from ? gte(created, filter.from) : undefined,
       filter.to ? lte(created, filter.to) : undefined,
     ))
@@ -69,7 +73,7 @@ export async function listTasks(tx: Tx, filter: TaskFilter = {}, timezone = "UTC
 
 /** For an employee's own list, including tasks that stayed with an earlier team. */
 export async function myTasks(tx: Tx, userId: string) {
-  return tx.select().from(tasks).where(and(eq(tasks.assigneeId, userId), isNull(tasks.archivedAt)))
+  return tx.select().from(tasks).where(and(eq(tasks.assigneeId, userId), isNull(tasks.archivedAt), isRecent))
     .orderBy(sql`${tasks.dueDate} asc nulls last`, desc(tasks.priority));
 }
 

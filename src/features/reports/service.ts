@@ -81,10 +81,11 @@ export async function buildReport(tx: Tx, kind: ReportKind, f: ReportFilter): Pr
   const list = await listLeave(tx, { ...scope, from: f.from, to: f.to });
   const daysWith = (status: string) => list.filter((l) => l.request.status === status).reduce((sum, l) => sum + l.days, 0);
   return {
-    header: ["Employee", "Role", "Team", "Leave type", "From", "To", "Day", "Days", "Status", "Reason", "Decision note", "Overridden", "Applied"],
+    header: ["Employee", "Role", "Team", "Leave type", "From", "To", "Day", "Days", "Status", "Reason", "Decision note", "Overridden", "Applied", "Decided by", "Decided"],
     rows: list.map((l) => [
       l.name, label(l.role), l.team ?? "", l.type, l.request.startDate, l.request.endDate, label(l.request.dayPart), l.days,
       label(l.request.status), l.request.reason, l.request.decisionNote ?? "", l.request.isOverride ? "Yes" : "", local(l.request.createdAt),
+      l.decidedBy ?? "", local(l.request.decidedAt),
     ]),
     summary: [["Requests", list.length], ["Approved days", daysWith("approved")], ["Pending days", daysWith("pending")]],
   };

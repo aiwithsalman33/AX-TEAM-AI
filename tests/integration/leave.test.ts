@@ -158,3 +158,23 @@ describe("rules", () => {
     expect(rows[0]!.actor_id).toBe(c.admin);
   });
 });
+
+describe("who decided", () => {
+  it("is shown to the employee, their manager and admins, and balances only to them", async () => {
+    const own = await createCompany();
+    const id = await apply(own.alice, "Casual", workday(6));
+    await withUser(own.managerA, (tx) => leave.decideLeave(tx, id, "approved", "Enjoy"));
+    await owner.query("update profiles set name = 'Meera' where user_id = $1", [own.managerA]);
+    for (const viewer of [own.alice, own.managerA, own.admin]) {
+      const [found] = await withUser(viewer, (tx) => leave.listLeave(tx, { userId: own.alice }));
+      expect(found).toMatchObject({ decidedBy: "Meera", request: { decisionNote: "Enjoy", decidedAt: expect.any(Date) } });
+    }
+    for (const viewer of [own.amir, own.managerB]) {
+      expect((await query(viewer, "select app.leave_decider($1) as name", [id])).rows[0]!.name).toBeNull();
+    }
+    const year = await yearOf(workday(6));
+    const people = async (viewer: string) => (await withUser(viewer, (tx) => leave.allBalances(tx, year))).people.map((p) => p.id).sort();
+    expect(await people(own.managerA)).toEqual([own.managerA, own.alice, own.amir].sort());
+    expect(await people(own.alice)).toEqual([own.alice]);
+  });
+});

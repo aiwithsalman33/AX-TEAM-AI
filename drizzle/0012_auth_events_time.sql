@@ -1,0 +1,1 @@
+CREATE INDEX "auth_events_created_at_index" ON "auth_events" USING btree ("created_at");

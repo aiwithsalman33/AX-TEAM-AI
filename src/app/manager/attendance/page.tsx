@@ -20,7 +20,7 @@ export default async function ManagerAttendance({ searchParams }: { searchParams
     const { from, to, team } = parsed.filter;
     return {
       ...c, ...parsed, teams: await listTeams(tx), days: (await attendanceDays(tx, from, to, { teamId: team })).sort((a, b) => b.date.localeCompare(a.date)),
-      pending: await corrections(tx, { pendingOnly: true }), history: await attendanceHistory(tx), logins: await loginHistory(tx),
+      pending: await corrections(tx, { pendingOnly: true, exceptUserId: user.id }), history: await attendanceHistory(tx), logins: await loginHistory(tx),
     };
   });
   return (
@@ -28,7 +28,7 @@ export default async function ManagerAttendance({ searchParams }: { searchParams
       <PageTitle title="Attendance" />
       <Section title="Correction requests"><CorrectionList items={data.pending} timezone={data.timezone} mode="decide" /></Section>
       <ReportFilterForm filter={data.filter} error={data.error} teams={data.teams} />
-      <Section title="Check-in and check-out"><DayTable days={data.days} timezone={data.timezone} /></Section>
+      <Section title="Check-in and check-out"><DayTable days={data.days.filter((d) => d.userId !== user.id)} timezone={data.timezone} base="/manager/team" /></Section>
       <Section title="Login and logout history"><LoginHistory items={data.logins} timezone={data.timezone} /></Section>
       <Section title="Correction history"><ChangeHistory items={data.history} timezone={data.timezone} names={new Map([[user.id, user.name]])} /></Section>
     </>

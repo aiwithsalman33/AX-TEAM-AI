@@ -1,8 +1,18 @@
 /** Times are stored in UTC and shown in the company timezone. Dates are "YYYY-MM-DD" strings. */
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Creating a formatter costs far more than using one, and reports format thousands of times. */
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = locale + JSON.stringify(options);
+  let found = formatters.get(key);
+  if (!found) formatters.set(key, (found = new Intl.DateTimeFormat(locale, options)));
+  return found;
+}
+
 function parts(at: Date, timezone: string) {
   const map: Record<string, string> = {};
-  for (const p of new Intl.DateTimeFormat("en-CA", {
+  for (const p of formatter("en-CA", {
     timeZone: timezone, hourCycle: "h23",
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
   }).formatToParts(at)) map[p.type] = p.value;
@@ -55,16 +65,16 @@ export const startOfWeek = (date: string) => addDays(date, 1 - isoWeekday(date))
 export const startOfMonth = (date: string) => `${date.slice(0, 7)}-01`;
 
 export const formatTime = (at: Date | null | undefined, timezone: string) =>
-  at ? new Intl.DateTimeFormat("en-IN", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hour12: true }).format(at) : "–";
+  at ? formatter("en-IN", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hour12: true }).format(at) : "–";
 
 export const formatDateTime = (at: Date | null | undefined, timezone: string) =>
   at
-    ? new Intl.DateTimeFormat("en-IN", { timeZone: timezone, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(at)
+    ? formatter("en-IN", { timeZone: timezone, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(at)
     : "–";
 
 export const formatDate = (date: string | null | undefined) =>
   date
-    ? new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T00:00:00Z`))
+    ? formatter("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T00:00:00Z`))
     : "–";
 
 export function formatDuration(ms: number): string {

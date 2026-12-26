@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { ActionButton, FormDialog } from "@/components/action-form";
-import { DataTable, PageTitle, Section, Tag } from "@/components/page";
+import { DataTable, PageTitle, Person, Section, Tag } from "@/components/page";
 import { withUser } from "@/db/client";
 import { clock } from "@/features/attendance/service";
-import { rejectSignupAction, setActiveAction } from "@/features/people/actions";
+import { deleteUserAction, rejectSignupAction, setActiveAction } from "@/features/people/actions";
 import { listSignups, listTeams, listUsers } from "@/features/people/service";
 import { SetPasswordForm, UserForm } from "@/features/people/user-form";
 import { requireUser } from "@/lib/session";
@@ -27,7 +27,7 @@ export default async function UsersPage() {
               key: r.id,
               cells: [
                 r.name, r.email, r.phone ?? "–", formatDateTime(r.createdAt, user.timezone),
-                <span key="a" className="flex min-w-44 flex-wrap gap-2">
+                <span key="a" className="flex w-44 flex-wrap gap-2">
                   <FormDialog trigger="Approve" title={`Approve ${r.name}`} variant="default"><UserForm request={r} teams={options} today={today} /></FormDialog>
                   <ActionButton action={rejectSignupAction} values={{ id: r.id }} variant="outline" size="sm" confirm={`Reject the request of ${r.name}? It is deleted.`}>Reject</ActionButton>
                 </span>,
@@ -38,14 +38,14 @@ export default async function UsersPage() {
       )}
       <Section title={`${users.filter((u) => !u.profile.deactivatedAt).length} active`}>
         <DataTable
-          head={["Name", "Email", "Role", "Team", "Joined", "Status", ""]} empty="There are no users."
+          head={["Name", "Phone", "Role", "Team", "Joined", "Status", ""]} empty="There are no users."
           rows={users.map(({ profile: p, team, managedTeamIds }) => ({
             key: p.userId,
             cells: [
-              p.name, p.email, <span key="r" className="capitalize">{p.role}</span>,
+              <Person key="n" name={p.name} detail={p.email} href={`/admin/users/${p.userId}`} />, p.phone ?? "–", <span key="r" className="capitalize">{p.role}</span>,
               p.role === "manager" ? managedTeamIds.map(teamName).filter(Boolean).join(", ") || <Tag key="t" tone="warn">No team</Tag> : (team ?? "–"), formatDate(p.joiningDate),
               p.deactivatedAt ? <Tag key="s">Deactivated</Tag> : p.mustChangePassword ? <Tag key="s" tone="warn">Temporary password</Tag> : <Tag key="s" tone="good">Active</Tag>,
-              <span key="a" className="flex min-w-44 flex-wrap gap-2">
+              <span key="a" className="flex w-44 flex-wrap gap-2">
                 <FormDialog trigger="Edit" title={`Edit ${p.name}`}><UserForm user={{ ...p, id: p.userId, managedTeamIds }} teams={options} today={today} /></FormDialog>
                 {p.deactivatedAt
                   ? <ActionButton action={setActiveAction} values={{ id: p.userId, active: "on" }} variant="outline" size="sm">Reactivate</ActionButton>
@@ -55,6 +55,7 @@ export default async function UsersPage() {
                       {p.userId !== user.id && <ActionButton action={setActiveAction} values={{ id: p.userId }} variant="outline" size="sm" confirm={`Deactivate ${p.name}? This signs them out immediately.`}>Deactivate</ActionButton>}
                     </>
                   )}
+                {p.userId !== user.id && <ActionButton action={deleteUserAction} values={{ id: p.userId }} variant="destructive" size="sm" confirm={`Delete ${p.name} for good? This cannot be undone. It only works for users without attendance, leave or task records.`}>Delete</ActionButton>}
               </span>,
             ],
           }))}

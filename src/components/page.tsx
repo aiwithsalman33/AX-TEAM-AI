@@ -29,7 +29,9 @@ export function Section({ title, action, children }: { title: string; action?: R
   );
 }
 
-export function Stat({ label, value, hint, icon: Icon }: { label: string; value: ReactNode; hint?: string; icon?: LucideIcon }) {
+const ICON_TONES = { violet: "bg-accent text-primary", green: "bg-emerald-100 text-emerald-700", amber: "bg-amber-100 text-amber-700", blue: "bg-sky-100 text-sky-700", red: "bg-red-100 text-red-700" };
+
+export function Stat({ label, value, hint, icon: Icon, tone = "violet" }: { label: string; value: ReactNode; hint?: string; icon?: LucideIcon; tone?: keyof typeof ICON_TONES }) {
   return (
     <div className="flex items-start justify-between gap-2 rounded-2xl border bg-card p-4 shadow-sm shadow-primary/5">
       <div className="min-w-0">
@@ -37,7 +39,7 @@ export function Stat({ label, value, hint, icon: Icon }: { label: string; value:
         <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
         {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
       </div>
-      {Icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary max-sm:hidden"><Icon className="size-5" aria-hidden /></span>}
+      {Icon && <span className={`grid size-10 shrink-0 place-items-center rounded-xl max-sm:hidden ${ICON_TONES[tone]}`}><Icon className="size-5" aria-hidden /></span>}
     </div>
   );
 }
@@ -77,4 +79,22 @@ export function StatusTag({ value }: { value: string }) {
   return <Tag tone={tone}>{label}</Tag>;
 }
 
-export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} className="font-medium text-accent-foreground underline-offset-4 hover:underline">{children}</Link>;
+// Not loaded ahead: a page full of links would otherwise make the server build every page behind them.
+export const TextLink = ({ href, children }: { href: string; children: ReactNode }) => <Link href={href} prefetch={false} className="font-medium text-accent-foreground underline-offset-4 hover:underline">{children}</Link>;
+
+export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => Array.from(w)[0]).join("").toUpperCase();
+
+export const Avatar = ({ name, className = "size-9 text-xs" }: { name: string; className?: string }) => (
+  <span aria-hidden className={`grid shrink-0 place-items-center rounded-full bg-accent font-semibold text-accent-foreground ${className}`}>{initials(name)}</span>
+);
+
+/** A name with initials, a second line, and a link to the person's details. */
+export const Person = ({ name, detail, href }: { name: string; detail?: ReactNode; href?: string }) => (
+  <span className="flex items-center gap-2.5">
+    <Avatar name={name} />
+    <span className="min-w-0">
+      <span className="block font-medium">{href ? <TextLink href={href}>{name}</TextLink> : name}</span>
+      {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+    </span>
+  </span>
+);

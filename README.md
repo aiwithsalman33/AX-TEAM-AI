@@ -1,4 +1,4 @@
-# Team management
+# AX Team
 
 Tasks, attendance and leave for a small company, with departments, teams and three roles: admin, manager and employee. Built with Next.js and PostgreSQL. Everything runs in Docker on one server.
 
@@ -22,7 +22,7 @@ You must change the admin password at the first sign-in. Then create departments
 
 ## Install on a VPS
 
-These steps are for Ubuntu 24.04 with at least 2 GB of memory. The build needs the most memory; on a smaller server, add swap.
+These steps are for Ubuntu 24.04 with at least 2 GB of memory. The build needs the most memory; on a smaller server, add swap. Running takes much less: the containers may use at most 864 MB together, and used about 310 MB in a test with 50 people. The limits are in the Compose files.
 
 1. **Domain.** Create an A record (and AAAA, if the server has IPv6) that points to the server. The HTTPS certificate is requested on the first start, so do this first.
 2. **Docker.** Follow https://docs.docker.com/engine/install/ubuntu/.
@@ -160,11 +160,15 @@ Changing the database:
 **Good to know**
 
 - After 14 hours (configurable) an open session is flagged. Its hours count as zero until a correction is approved.
-- Managers and admins do not check in.
+- Employees and managers check in. Until they do, every page reminds them, except on days off and leave. Admins do not check in.
+- Signing out also checks out, and the sign-in page then shows the time and the hours worked.
+- Managers see their departments, teams and members under **My team**. Choose a name there, or under **Users** as an admin, to see that person's attendance, leave with approvals, and tasks. An admin can also correct sessions there.
+- An admin decides on a manager's own leave and attendance corrections.
 - Any manager of a team can decide its requests. An admin decides for managers and for teams without one; otherwise an admin decision is an override with a reason.
 - An employee who changes team takes their attendance and leave history to the new manager. Tasks stay with the old team.
 - Adding a holiday does not recalculate leave that was already requested.
 - Unused days are carried forward when the new leave year begins. Later changes to the old year need a balance adjustment by an admin.
 - With the `SMTP_…` values set, users can reset a forgotten password by email, and **Settings → Email** sends a test. Without them, an admin resets passwords. New users get a welcome email with their sign-in details, and so do people whose sign-up is approved. No other emails are sent. The text is in `src/features/people/welcome-mail.ts`.
+- An admin can delete a user who has no attendance, leave, task or admin records. Anyone else can only be deactivated, so history stays complete.
 - People can ask for an account on the sign-in page. It is only a request: an admin chooses the role and team and approves or rejects it under **Users**. Email addresses are not verified, so check that the person really sent it.
 - Not included: payroll, screen monitoring, GPS tracking, chat and a mobile app.

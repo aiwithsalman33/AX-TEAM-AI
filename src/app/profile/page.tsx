@@ -4,7 +4,6 @@ import { Field } from "@/components/fields";
 import { PageTitle, Section } from "@/components/page";
 import { Shell } from "@/components/shell";
 import { withUser } from "@/db/client";
-import { openSession } from "@/features/attendance/service";
 import { updateProfileAction } from "@/features/people/actions";
 import { PasswordForm } from "@/features/people/password-form";
 import { myTeam } from "@/features/people/service";
@@ -14,9 +13,9 @@ export const metadata: Metadata = { title: "Profile" };
 
 export default async function ProfilePage() {
   const user = await requireUser();
-  const { team, session } = await withUser(user.id, async (tx) => ({ team: await myTeam(tx), session: await openSession(tx, user.id) }));
+  const team = await withUser(user.id, myTeam);
   return (
-    <Shell user={user} checkedIn={session !== null}>
+    <Shell>
       <PageTitle title="Profile" description={team ? `${team.department}, ${team.team}. Managed by ${team.managers.join(", ") || "the admin"}.` : undefined} />
       <div className="grid gap-5 md:grid-cols-2">
         <Section title="Your details">

@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Team management", template: "%s · Team management" },
+  title: { default: "AX Team", template: "%s · AX Team" },
   description: "Tasks, attendance and leave",
   robots: { index: false, follow: false },
 };

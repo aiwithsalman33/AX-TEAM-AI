@@ -4,6 +4,7 @@ import { createContext, type ComponentProps, type FormEvent, type ReactNode, use
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useHydrated } from "@/components/use-hydrated";
 import type { Action } from "@/lib/action";
 
 const CloseDialog = createContext<(() => void) | null>(null);
@@ -18,6 +19,7 @@ export function ActionForm({
   /** For forms that edit something, so they do not reset after saving. */
   keepValues?: boolean; confirm?: string; buttonClassName?: string;
 } & ButtonStyle) {
+  const hydrated = useHydrated();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -53,9 +55,9 @@ export function ActionForm({
   return (
     <form onSubmit={onSubmit} className={className}>
       {children}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm whitespace-normal text-destructive">{error}</p>}
       {submit && (
-        <Button type="submit" disabled={pending} aria-busy={pending} variant={variant} size={size} className={buttonClassName}>
+        <Button type="submit" disabled={!hydrated || pending} aria-busy={pending} variant={variant} size={size} className={buttonClassName}>
           {submit}
         </Button>
       )}

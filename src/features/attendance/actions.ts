@@ -3,27 +3,30 @@
 import { z } from "zod";
 import { userAction } from "@/lib/action";
 import { UserError } from "@/lib/errors";
+import type { Role } from "@/lib/session";
 import { fromLocalDateTime } from "@/lib/time";
 import { id, localDateTime, optionalId, optionalText, text } from "@/lib/validation";
 import * as attendance from "./service";
 
 const nothing = z.object({});
+const WORKERS: Role[] = ["employee", "manager"];
 
-export const checkInAction = userAction(["employee"], nothing, async ({ user, tx }) => {
+export const checkInAction = userAction(WORKERS, nothing, async ({ user, tx }) => {
   await attendance.checkIn(tx, user.id);
-  return "You are checked in.";
+  return `Checked in at ${(await attendance.workState(tx, user.id)).checkedInAt}.`;
 });
-export const startBreakAction = userAction(["employee"], nothing, async ({ user, tx }) => {
+export const startBreakAction = userAction(WORKERS, nothing, async ({ user, tx }) => {
   await attendance.startBreak(tx, user.id);
   return "Enjoy your break.";
 });
-export const resumeAction = userAction(["employee"], nothing, async ({ user, tx }) => {
+export const resumeAction = userAction(WORKERS, nothing, async ({ user, tx }) => {
   await attendance.resumeWork(tx, user.id);
   return "Welcome back.";
 });
-export const checkOutAction = userAction(["employee"], nothing, async ({ user, tx }) => {
+export const checkOutAction = userAction(WORKERS, nothing, async ({ user, tx }) => {
   await attendance.checkOut(tx, user.id);
-  return "You are checked out.";
+  const { time, worked } = await attendance.workState(tx, user.id);
+  return `Checked out at ${time}. You worked ${worked} today.`;
 });
 
 const timesFields = z.object({
@@ -48,9 +51,9 @@ function toTimes(input: z.output<typeof timesFields>, timezone: string): attenda
   return { checkInAt: at(input.checkInAt), checkOutAt: at(input.checkOutAt), breaks };
 }
 
-export const requestCorrectionAction = userAction(["employee"], timesFields, async ({ user, tx }, input) => {
+export const requestCorrectionAction = userAction(WORKERS, timesFields, async ({ user, tx }, input) => {
   await attendance.requestCorrection(tx, user.id, input.sessionId ?? null, toTimes(input, user.timezone), input.reason);
-  return "Request sent to your manager.";
+  return user.role === "manager" ? "Request sent to the admin." : "Request sent to your manager.";
 });
 
 export const adminCorrectAction = userAction(["admin"], timesFields.extend({ userId: id }), async ({ user, tx }, input) => {
@@ -58,7 +61,7 @@ export const adminCorrectAction = userAction(["admin"], timesFields.extend({ use
   return "Attendance corrected.";
 });
 
-export const cancelCorrectionAction = userAction(["employee"], z.object({ id }), async ({ tx }, input) => {
+export const cancelCorrectionAction = userAction(WORKERS, z.object({ id }), async ({ tx }, input) => {
   await attendance.decideCorrection(tx, input.id, "cancelled");
   return "Request cancelled.";
 });

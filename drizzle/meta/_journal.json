@@ -64,6 +64,34 @@
       "when": 1798278954922,
       "tag": "0008_signup_requests_security",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798279867491,
+      "tag": "0009_delete_unused_users",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798281937379,
+      "tag": "0010_delete_users_safely",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798283037284,
+      "tag": "0011_managers_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798283269079,
+      "tag": "0012_auth_events_time",
+      "breakpoints": true
     }
   ]
 }

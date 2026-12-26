@@ -12,7 +12,7 @@ export default async function ChangePasswordPage() {
   if (!user) redirect("/login");
   if (!user.mustChangePassword) redirect("/profile");
   return (
-    <Section title="Choose your own password" action={<SignOutButton checkedIn={false} />}>
+    <Section title="Choose your own password" action={<SignOutButton checkedInAt={null} />}>
       <p className="mb-4 text-sm text-muted-foreground">You signed in with a temporary password. Replace it to continue.</p>
       <PasswordForm goHome />
     </Section>

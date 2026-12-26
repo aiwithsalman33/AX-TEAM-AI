@@ -19,10 +19,14 @@ const NAV: Record<Role, Item[]> = {
     { path: "/users", label: "Users", icon: Users }, ATTENDANCE, LEAVE, TASKS, REPORTS,
     { path: "/settings", label: "Settings", icon: Settings }, { path: "/audit", label: "Audit log", icon: ScrollText },
   ],
-  manager: [{ path: "", label: "Dashboard", icon: House }, ATTENDANCE, LEAVE, TASKS, REPORTS],
+  manager: [
+    { path: "", label: "Dashboard", icon: House }, { path: "/team", label: "My team", icon: Users }, TASKS, ATTENDANCE, LEAVE, REPORTS,
+    { path: "/my-work", label: "My own work", icon: Clock },
+  ],
   employee: [{ path: "", label: "Today", icon: Clock }, { ...TASKS, label: "My tasks" }, ATTENDANCE, LEAVE, REPORTS],
 };
 
+// The links do not load pages ahead: that would run every page's queries on each visit.
 function useItems(role: Role) {
   const pathname = usePathname();
   return NAV[role].map((item) => {
@@ -36,7 +40,7 @@ export function Sidebar({ role }: { role: Role }) {
     <nav aria-label="Main" className="grid gap-1">
       {useItems(role).map(({ href, label, icon: Icon, active }) => (
         <Link
-          key={href} href={href} aria-current={active ? "page" : undefined}
+          key={href} href={href} prefetch={false} aria-current={active ? "page" : undefined}
           className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", active && "bg-accent font-medium text-accent-foreground hover:bg-accent hover:text-accent-foreground")}
         >
           <Icon className="size-5 shrink-0" aria-hidden />{label}
@@ -53,7 +57,7 @@ export function TabBar({ role }: { role: Role }) {
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t bg-background px-1 pb-[env(safe-area-inset-bottom)] lg:hidden">
       {items.map(({ href, label, icon: Icon, active }) => (
         <Link
-          key={href} href={href} aria-current={active ? "page" : undefined}
+          key={href} href={href} prefetch={false} aria-current={active ? "page" : undefined}
           className={cn("grid min-w-18 flex-1 justify-items-center gap-0.5 px-1 py-2 text-center text-[0.68rem] leading-tight text-muted-foreground", active && "font-medium text-primary")}
         >
           <span className={cn("grid h-7 w-12 place-items-center rounded-full", active && "bg-accent")}><Icon className="size-5" aria-hidden /></span>

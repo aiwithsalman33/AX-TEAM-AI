@@ -11,6 +11,7 @@ const people = {
   priya: { name: "Priya Editor", email: "priya@example.test", temporary: "" },
   omar: { name: "Omar Other", email: "omar@example.test", temporary: "" },
 };
+const isDayOff = () => new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "Asia/Kolkata" }).format() === "Sun";
 const pages: Record<string, Page> = {};
 const problems: string[] = [];
 let db: Client;
@@ -105,9 +106,9 @@ test("employee works a day on a phone", async ({ browser }) => {
   await page.getByRole("button", { name: "Resume" }).click();
   await expect(page.getByRole("button", { name: "Take break" })).toBeVisible();
 
-  const asked = new Promise<string>((resolve) => page.once("dialog", (d) => { resolve(d.message()); void d.dismiss(); }));
   await page.getByRole("button", { name: "Sign out" }).click();
-  expect(await asked).toContain("still checked in");
+  await expect(page.getByRole("dialog")).toContainText("You checked in at");
+  await page.keyboard.press("Escape");
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -173,6 +174,42 @@ test("leave is requested, approved and deducted", async () => {
   expect(rows[0].n).toBe(-1);
 });
 
+test("a manager checks in, sees the team, and is checked out by signing out", async () => {
+  const page = pages.manager!;
+  await page.goto("/manager/team");
+  await expect(page.getByText("You have not checked in today.")).toHaveCount(isDayOff() ? 0 : 1);
+  await expect(page.getByRole("heading", { name: "Media" })).toBeVisible();
+  await expect(page.getByText("Design")).toHaveCount(0);
+  await page.getByRole("link", { name: "Priya Editor" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Priya Editor" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Family event/ })).toContainText("Meera Manager"); // who approved it
+  await expect(page.getByRole("button", { name: "Override" })).toHaveCount(0);
+
+  await page.goto("/manager");
+  await page.getByRole("button", { name: "Check in" }).click();
+  await expect(page.getByRole("button", { name: "Take break" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Check out and sign out" }).click();
+  await expect(page).toHaveURL(/login/);
+  await expect(page.getByRole("status")).toContainText("Checked out at");
+  const { rows } = await db.query("select s.check_out_at from work_sessions s join profiles p on p.user_id = s.user_id where p.role = 'manager'");
+  expect(rows).toHaveLength(1);
+  expect(rows[0].check_out_at).not.toBeNull();
+  await page.getByLabel("Email").fill(people.manager.email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/manager$/);
+
+  const admin = pages.admin!;
+  await admin.goto("/admin");
+  const row = admin.getByRole("row", { name: /Meera Manager/ });
+  await expect(row).toContainText("Checked out");
+  await row.getByRole("link", { name: "Meera Manager" }).click();
+  await expect(admin.getByText("Media: Video")).toBeVisible();
+  await admin.goto("/admin/leave");
+  await expect(admin.getByRole("heading", { name: /Leave balances/ })).toBeVisible();
+});
+
 test("nobody reaches other people's data by calling the server directly", async ({ browser, request }) => {
   const omar = await open(browser, "omar");
   await firstSignIn(omar, people.omar.email, people.omar.temporary);
@@ -181,6 +218,12 @@ test("nobody reaches other people's data by calling the server directly", async 
     await expect(omar).toHaveURL(/\/employee$/);
   }
   const { rows } = await db.query("select id from tasks limit 1");
+  const { rows: priyaRow } = await db.query("select user_id from profiles where email = $1", [people.priya.email]);
+  const { rows: omarRow } = await db.query("select user_id from profiles where email = $1", [people.omar.email]);
+  await omar.goto(`/admin/users/${priyaRow[0].user_id}`);
+  await expect(omar).toHaveURL(/\/employee$/);
+  await pages.manager!.goto(`/manager/team/${omarRow[0].user_id}`); // not in this manager's team
+  await expect(pages.manager!.getByText("Page not found")).toBeVisible();
   await omar.goto(`/employee/tasks/${rows[0].id}`);
   await expect(omar.getByText("Page not found")).toBeVisible();
 
@@ -226,6 +269,7 @@ test("a person signs up, and gets in only after an admin approves", async ({ bro
   };
   await page.goto("/login");
   await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(/sign-up/);
   await page.getByLabel("Full name").fill("Nila New");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
@@ -278,6 +322,19 @@ test("an admin chooses a password, and the new user gets a welcome email", async
   await pages.devi!.goto("/employee");
   await expect(pages.devi!).toHaveURL(/login/);
   await firstSignIn(pages.devi!, email, "second-from-admin");
+
+  const remove = async (name: RegExp) => {
+    admin.once("dialog", (d) => void d.accept());
+    await admin.getByRole("row", { name }).getByRole("button", { name: "Delete" }).click();
+  };
+  await remove(/Priya Editor/);
+  await expect(admin.getByRole("row", { name: /Priya Editor/ }).getByText("Deactivate them instead")).toBeVisible();
+  if (process.env.SCREENSHOTS) await admin.screenshot({ path: `${process.env.SCREENSHOTS}/delete.png`, fullPage: true });
+  await remove(/Devi Direct/);
+  await expect(admin.getByText("User deleted.")).toBeVisible();
+  await expect(admin.getByRole("row", { name: /Devi Direct/ })).toHaveCount(0);
+  await pages.devi!.goto("/employee");
+  await expect(pages.devi!).toHaveURL(/login/);
 });
 
 test("a forgotten password is reset by email", async ({ browser }) => {
@@ -289,6 +346,7 @@ test("a forgotten password is reset by email", async ({ browser }) => {
   const page = await open(browser, "forgetful");
   await page.goto("/login");
   await page.getByRole("link", { name: "Forgot your password?" }).click();
+  await expect(page).toHaveURL(/forgot-password/); // the sign-in page has an email field too
   await page.getByLabel("Email").fill(people.omar.email);
   await page.getByRole("button", { name: "Send link" }).click();
   await expect(page.getByRole("status")).toContainText("a link is on its way");
@@ -316,7 +374,7 @@ test("deactivating a user signs them out at once", async () => {
   await admin.goto("/admin/users");
   admin.once("dialog", (d) => void d.accept());
   await admin.getByRole("row", { name: /Omar Other/ }).getByRole("button", { name: "Deactivate" }).click();
-  await expect(admin.getByRole("row", { name: /Omar Other/ }).getByText("Deactivated")).toBeVisible();
+  await expect(admin.getByRole("row", { name: /Omar Other/ }).getByText("Deactivated", { exact: true })).toBeVisible();
   await pages.omar!.goto("/employee");
   await expect(pages.omar!).toHaveURL(/login/);
 });
@@ -324,11 +382,15 @@ test("deactivating a user signs them out at once", async () => {
 test("every page opens for its role without errors", async () => {
   const routes = {
     admin: ["", "/organisation", "/users", "/attendance", "/leave", "/tasks", "/reports", "/reports?kind=tasks", "/reports?kind=leave", "/settings", "/audit"],
-    manager: ["", "/attendance", "/leave", "/tasks", "/reports"],
+    manager: ["", "/team", "/my-work", "/attendance", "/leave", "/tasks", "/reports"],
     priya: ["", "/attendance", "/leave", "/tasks", "/reports"],
   };
   for (const [who, paths] of Object.entries(routes)) {
     const page = pages[who]!;
+    if (who !== "priya") {
+      const { rows } = await db.query("select user_id from profiles where email = $1", [people.priya.email]);
+      paths.push(`${who === "admin" ? "/users" : "/team"}/${rows[0].user_id}`);
+    }
     for (const path of paths) {
       const response = await page.goto(`/${who === "priya" ? "employee" : who}${path}`);
       expect(response!.status(), path).toBe(200);
@@ -343,4 +405,13 @@ test("every page opens for its role without errors", async () => {
   expect(headers["content-security-policy"]).toContain("'nonce-");
   expect(headers["x-frame-options"]).toBe("DENY");
   expect(problems).toEqual([]);
+});
+
+test("forms cannot be sent before the page is ready", async ({ browser }) => {
+  const page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
+  for (const [path, button] of [["/login", "Sign in"], ["/forgot-password", "Send link"], ["/sign-up", "Send request"]] as const) {
+    await page.goto(path);
+    await expect(page.getByRole("button", { name: button })).toBeDisabled();
+  }
+  await page.context().close();
 });

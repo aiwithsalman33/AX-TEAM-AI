@@ -4,9 +4,11 @@ import { type FormEvent, useState } from "react";
 import { Field } from "@/components/fields";
 import { TextLink } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/components/use-hydrated";
 import { post } from "../post";
 
 export function ResetForm({ token }: { token: string }) {
+  const hydrated = useHydrated();
   const [state, setState] = useState<{ pending?: boolean; error?: string | null; done?: boolean }>({});
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -22,7 +24,7 @@ export function ResetForm({ token }: { token: string }) {
       <Field label="New password" name="next" type="password" autoComplete="new-password" minLength={10} maxLength={128} required hint="At least 10 characters" />
       <Field label="Repeat the new password" name="confirm" type="password" autoComplete="new-password" minLength={10} maxLength={128} required />
       {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-      <Button type="submit" size="lg" disabled={state.pending}>Save password</Button>
+      <Button type="submit" size="lg" disabled={!hydrated || state.pending}>Save password</Button>
     </form>
   );
 }

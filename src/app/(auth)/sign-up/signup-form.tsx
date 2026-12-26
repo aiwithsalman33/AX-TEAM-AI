@@ -3,9 +3,11 @@
 import { type FormEvent, useState, useTransition } from "react";
 import { Field } from "@/components/fields";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/components/use-hydrated";
 import { requestSignupAction } from "@/features/people/signup-action";
 
 export function SignupForm() {
+  const hydrated = useHydrated();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -29,7 +31,7 @@ export function SignupForm() {
       <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required hint="At least 10 characters" />
       <Field label="Repeat the password" name="confirm" type="password" autoComplete="new-password" minLength={10} maxLength={128} required />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" size="lg" disabled={pending}>{pending ? "Sending…" : "Send request"}</Button>
+      <Button type="submit" size="lg" disabled={!hydrated || pending}>{pending ? "Sending…" : "Send request"}</Button>
     </form>
   );
 }

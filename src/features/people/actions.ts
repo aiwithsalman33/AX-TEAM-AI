@@ -50,6 +50,11 @@ export const setActiveAction = userAction(["admin"], z.object({ id, active: chec
   return input.active ? "User reactivated." : "User deactivated and signed out.";
 });
 
+export const deleteUserAction = userAction(["admin"], z.object({ id }), async ({ tx }, input) => {
+  await people.deleteUser(tx, input.id);
+  return "User deleted.";
+});
+
 export const saveDepartmentAction = userAction(["admin"], z.object({ id: optionalId, name: text("Name", 100) }), async ({ tx }, input) => {
   await people.saveDepartment(tx, input);
   return "Department saved.";

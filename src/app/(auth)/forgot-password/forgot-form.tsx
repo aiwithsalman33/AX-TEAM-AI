@@ -3,9 +3,11 @@
 import { type FormEvent, useState } from "react";
 import { Field } from "@/components/fields";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/components/use-hydrated";
 import { post } from "../post";
 
 export function ForgotForm() {
+  const hydrated = useHydrated();
   const [state, setState] = useState<{ pending?: boolean; error?: string | null; sent?: boolean }>({});
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -19,7 +21,7 @@ export function ForgotForm() {
     <form onSubmit={onSubmit} method="post" className="grid gap-4">
       <Field label="Email" name="email" type="email" autoComplete="username" required hint="We send you a link to choose a new password." />
       {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-      <Button type="submit" size="lg" disabled={state.pending}>Send link</Button>
+      <Button type="submit" size="lg" disabled={!hydrated || state.pending}>Send link</Button>
     </form>
   );
 }

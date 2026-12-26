@@ -63,6 +63,11 @@ export async function setActive(tx: Tx, id: string, active: boolean) {
   if (updated.length === 0) throw new UserError("User not found.");
 }
 
+/** Only for a user without history. The database refuses anyone else. */
+export async function deleteUser(tx: Tx, id: string) {
+  await tx.execute(sql`select app.delete_user(${id}::uuid)`);
+}
+
 export async function updateOwnProfile(tx: Tx, userId: string, input: { name: string; phone?: string }) {
   await tx.update(profiles).set({ name: input.name, phone: input.phone ?? null }).where(eq(profiles.userId, userId));
 }
@@ -76,6 +81,24 @@ export async function listUsers(tx: Tx) {
     .orderBy(asc(profiles.name));
   const managed = await tx.select().from(teamManagers);
   return users.map((u) => ({ ...u, managedTeamIds: managed.filter((m) => m.managerId === u.profile.userId).map((m) => m.teamId) }));
+}
+
+/** One person with their teams and managers, or null if the current user may not see them. */
+export async function personDetails(tx: Tx, id: string) {
+  const [row] = await tx
+    .select({ profile: profiles, team: teams.name, department: departments.name })
+    .from(profiles).leftJoin(teams, eq(teams.id, profiles.teamId)).leftJoin(departments, eq(departments.id, teams.departmentId))
+    .where(eq(profiles.userId, id));
+  if (!row) return null;
+  const managed = await tx
+    .select({ team: teams.name, department: departments.name })
+    .from(teamManagers).innerJoin(teams, eq(teams.id, teamManagers.teamId)).innerJoin(departments, eq(departments.id, teams.departmentId))
+    .where(eq(teamManagers.managerId, id)).orderBy(asc(departments.name), asc(teams.name));
+  const managers = row.profile.teamId
+    ? await tx.select({ name: profiles.name }).from(teamManagers).innerJoin(profiles, eq(profiles.userId, teamManagers.managerId))
+      .where(and(eq(teamManagers.teamId, row.profile.teamId), isNull(profiles.deactivatedAt))).orderBy(asc(profiles.name))
+    : [];
+  return { ...row, managed, managers: managers.map((m) => m.name) };
 }
 
 export type SignupRequest = { id: string; name: string; email: string; phone: string | null; createdAt: Date };

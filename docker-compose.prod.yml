@@ -15,6 +15,12 @@ services:
   team-db:
     <<: *service
     build: docker/db
+    # Sized for about 50 people. The memory limits of all services add up to less than 1 GB.
+    mem_limit: 256m
+    cpus: 1
+    command: >-
+      postgres -c shared_buffers=64MB -c effective_cache_size=192MB -c work_mem=4MB -c maintenance_work_mem=32MB
+      -c max_connections=30 -c max_wal_size=256MB -c jit=off -c max_parallel_workers_per_gather=0
     restart: unless-stopped
     environment:
       POSTGRES_DB: app
@@ -37,6 +43,7 @@ services:
     <<: *service
     build: .
     command: ["node", "dist/migrate.mjs"]
+    mem_limit: 256m
     restart: "no"
     environment:
       MIGRATION_DATABASE_URL: postgres://app_migrator:${DB_MIGRATOR_PASSWORD:?}@team-db:5432/app
@@ -54,7 +61,11 @@ services:
     <<: *service
     build: .
     restart: unless-stopped
+    mem_limit: 384m
+    cpus: 1
     environment:
+      NODE_OPTIONS: --max-old-space-size=256 --max-semi-space-size=16
+      UV_THREADPOOL_SIZE: 2 # many people signing in at once must not slow the pages down
       DATABASE_URL: postgres://app_user:${DB_APP_PASSWORD:?}@team-db:5432/app
       AUTH_DATABASE_URL: postgres://app_auth:${DB_AUTH_PASSWORD:?}@team-db:5432/app
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
@@ -77,7 +88,10 @@ services:
     <<: *service
     build: docker/caddy
     restart: unless-stopped
+    mem_limit: 96m
+    cpus: 0.5
     environment:
+      GOMEMLIMIT: 72MiB
       XDG_DATA_HOME: /tmp
       XDG_CONFIG_HOME: /tmp
     # Not published on the server: signing in needs HTTPS, which Dokploy adds.
@@ -99,6 +113,8 @@ services:
     <<: *service
     build: docker/backup
     restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
     environment:
       PGHOST: team-db
       PGDATABASE: app

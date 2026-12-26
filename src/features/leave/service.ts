@@ -3,8 +3,10 @@ import type { Tx } from "@/db/client";
 import { leaveAccounts, leaveLedger, leaveRequestDays, leaveRequests, leaveTypes, profiles, teams } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import type { CurrentUser } from "@/lib/session";
+import { addDays } from "@/lib/time";
 import type { DayPart } from "../attendance/summary";
 
+export type LeaveStatus = typeof leaveRequests.$inferSelect.status;
 export type LeaveInput = {
   leaveTypeId: string; startDate: string; endDate: string; dayPart: DayPart; reason: string; certificateUrl?: string;
 };
@@ -21,7 +23,7 @@ export async function currentLeaveYear(tx: Tx): Promise<number> {
 
 /** Balances of one user for a leave year. Types without a limit show days used only. */
 export async function balances(tx: Tx, userId: string, year: number) {
-  await tx.execute(sql`select app.ensure_leave_accounts()`);
+  await openAccounts(tx);
   const types = await tx.select().from(leaveTypes).where(isNull(leaveTypes.archivedAt)).orderBy(asc(leaveTypes.name));
   const totals = await tx
     .select({ typeId: leaveAccounts.leaveTypeId, balance: sql<number>`sum(${leaveLedger.amount})::float` })
@@ -40,6 +42,34 @@ export async function balances(tx: Tx, userId: string, year: number) {
     used: daysOf(type.id, "approved"),
     pending: daysOf(type.id, "pending"),
   }));
+}
+
+/** Opens missing leave accounts for the current leave year. */
+export const openAccounts = (tx: Tx) => tx.execute(sql`select app.ensure_leave_accounts()`);
+
+/** Days left and used per person and type, for everyone the current user may see. */
+export async function allBalances(tx: Tx, year: number) {
+  await openAccounts(tx);
+  const types = await tx.select({ id: leaveTypes.id, name: leaveTypes.name }).from(leaveTypes).where(isNull(leaveTypes.archivedAt)).orderBy(asc(leaveTypes.name));
+  const people = await tx
+    .select({ id: profiles.userId, name: profiles.name, role: profiles.role, team: teams.name })
+    .from(profiles).leftJoin(teams, eq(teams.id, profiles.teamId))
+    .where(and(ne(profiles.role, "admin"), isNull(profiles.deactivatedAt))).orderBy(asc(profiles.name));
+  const left = await tx
+    .select({ userId: leaveAccounts.userId, typeId: leaveAccounts.leaveTypeId, days: sql<number>`sum(${leaveLedger.amount})::float` })
+    .from(leaveAccounts).innerJoin(leaveLedger, eq(leaveLedger.accountId, leaveAccounts.id))
+    .where(eq(leaveAccounts.leaveYear, year)).groupBy(leaveAccounts.userId, leaveAccounts.leaveTypeId);
+  const used = await tx
+    .select({ userId: leaveRequests.userId, typeId: leaveRequests.leaveTypeId, days: sql<number>`sum(${leaveRequestDays.amount})::float` })
+    .from(leaveRequests).innerJoin(leaveRequestDays, eq(leaveRequestDays.leaveRequestId, leaveRequests.id))
+    .where(and(eq(leaveRequestDays.leaveYear, year), eq(leaveRequests.status, "approved"))).groupBy(leaveRequests.userId, leaveRequests.leaveTypeId);
+  const key = (r: { userId: string; typeId: string }) => r.userId + r.typeId;
+  const leftBy = new Map(left.map((r) => [key(r), r.days]));
+  const usedBy = new Map(used.map((r) => [key(r), r.days]));
+  return {
+    types,
+    people: people.map((p) => ({ ...p, days: types.map((t) => ({ left: leftBy.get(p.id + t.id) ?? null, used: usedBy.get(p.id + t.id) ?? 0 })) })),
+  };
 }
 
 /** What a request would cost, shown before it is submitted. */
@@ -89,10 +119,11 @@ export const overrideLeave = (tx: Tx, id: string, status: "approved" | "rejected
 
 const requestColumns = {
   request: leaveRequests, name: profiles.name, role: profiles.role, team: teams.name, type: leaveTypes.name,
+  decidedBy: sql<string | null>`app.leave_decider(${leaveRequests.id})`,
   days: sql<number>`(select coalesce(sum(d.amount), 0)::float from ${leaveRequestDays} d where d.leave_request_id = ${leaveRequests.id})`,
 };
 
-export async function listLeave(tx: Tx, options: { userId?: string; from?: string; to?: string; departmentId?: string; teamId?: string; limit?: number } = {}) {
+export async function listLeave(tx: Tx, options: { userId?: string; from?: string; to?: string; departmentId?: string; teamId?: string; status?: LeaveStatus; limit?: number } = {}) {
   return tx
     .select(requestColumns).from(leaveRequests)
     .innerJoin(profiles, eq(profiles.userId, leaveRequests.userId))
@@ -102,6 +133,7 @@ export async function listLeave(tx: Tx, options: { userId?: string; from?: strin
       options.userId ? eq(leaveRequests.userId, options.userId) : undefined,
       options.from ? gte(leaveRequests.endDate, options.from) : undefined,
       options.to ? lte(leaveRequests.startDate, options.to) : undefined,
+      options.status ? eq(leaveRequests.status, options.status) : undefined,
       options.teamId ? eq(profiles.teamId, options.teamId) : undefined,
       options.departmentId ? eq(teams.departmentId, options.departmentId) : undefined,
     ))
@@ -135,6 +167,9 @@ export async function leaveToDecide(tx: Tx, user: CurrentUser) {
 }
 
 export type LeaveToDecide = Awaited<ReturnType<typeof leaveToDecide>>[number];
+
+/** Approved leave from today to a week ahead. */
+export const awaySoon = (tx: Tx, today: string) => listLeave(tx, { status: "approved", from: today, to: addDays(today, 7) });
 
 /** Approved and pending leave by day, for the team calendar. */
 export async function leaveCalendar(tx: Tx, from: string, to: string) {

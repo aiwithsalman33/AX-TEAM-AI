@@ -41,8 +41,8 @@ describe("attendance", () => {
     expect((await checkIn(c.alice)).rowCount).toBe(1);
   });
 
-  it("managers and admins cannot check in", async () => {
-    await expect(checkIn(c.managerA)).rejects.toThrow(/row-level security/);
+  it("managers check in too, admins do not", async () => {
+    expect((await checkIn(c.managerA)).rowCount).toBe(1);
     await expect(checkIn(c.admin)).rejects.toThrow(/row-level security/);
   });
 });

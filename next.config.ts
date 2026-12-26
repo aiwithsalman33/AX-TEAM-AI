@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  compress: false, // Caddy compresses, with less memory and CPU
   reactStrictMode: true,
   headers: async () => [
     {

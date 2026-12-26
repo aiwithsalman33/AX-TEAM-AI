@@ -65,6 +65,52 @@ describe("accounts", () => {
     expect((await signIn("leaver@example.test", password)).status).toBe(403);
   });
 
+  it("a user without history can be deleted, even after signing in, and the email is free again", async () => {
+    const { id, password } = await withUser(c.admin, (tx) => people.createUser(tx, input("mistake@example.test", { role: "manager", teamId: undefined, managedTeamIds: [c.teamB] })));
+    const cookie = cookieOf(await signIn("mistake@example.test", password));
+    await withUser(c.admin, (tx) => people.deleteUser(tx, id));
+    expect(await auth().api.getSession({ headers: new Headers({ cookie }) })).toBeNull();
+    expect((await signIn("mistake@example.test", password)).status).toBe(401);
+    for (const [table, column] of [["profiles", "user_id"], ["leave_accounts", "user_id"], ["auth_events", "user_id"], ["team_managers", "manager_id"], [`auth."user"`, "id"], ["auth.account", "user_id"], ["auth.session", "user_id"]]) {
+      expect((await owner.query(`select 1 from ${table} where ${column} = $1`, [id])).rowCount, table).toBe(0);
+    }
+    const { rows } = await query(c.admin, "select actor_id from audit_log where entity = 'profiles' and entity_id = $1 and action = 'delete'", [id]);
+    expect(rows).toEqual([{ actor_id: c.admin }]);
+    await withUser(c.admin, (tx) => people.createUser(tx, input("mistake@example.test")));
+  });
+
+  it("a user with history cannot be deleted, and nothing of theirs is lost", async () => {
+    const remove = (by: string, id: string) => message(withUser(by, (tx) => people.deleteUser(tx, id)));
+    const { id: worker } = await withUser(c.admin, (tx) => people.createUser(tx, input("worker@example.test")));
+    await query(worker, "insert into work_sessions (user_id, work_date, check_in_at) values ($1, now(), now())", [worker]);
+    const count = async () => (await owner.query("select (select count(*) from leave_accounts where user_id = $1) as accounts, (select count(*) from work_sessions where user_id = $1) as sessions", [worker])).rows[0];
+    const before = await count();
+    expect(await remove(c.admin, worker)).toMatch(/Deactivate them instead/);
+    expect(await count()).toEqual(before);
+
+    const { id: boss } = await withUser(c.admin, (tx) => people.createUser(tx, input("boss@example.test", { role: "admin", teamId: undefined })));
+    await query(boss, "update teams set name = name || '!' where id = $1", [c.teamB]);
+    expect(await remove(c.admin, boss)).toMatch(/Deactivate them instead/); // acted as an admin
+
+    expect(await remove(c.admin, c.admin)).toBe("You cannot delete your own account.");
+    for (const user of [c.managerA, c.alice]) expect(await remove(user, c.bob)).toBe("Only an admin can do this.");
+    await expect(query(c.admin, "delete from profiles where user_id = $1", [c.bob])).rejects.toThrow(/permission denied/);
+  });
+
+  it("deleting a user does not collide with leave accounts being opened for everyone", async () => {
+    const errors: string[] = [];
+    for (let i = 0; i < 25; i++) {
+      const { id } = await withUser(c.admin, (tx) => people.createUser(tx, input(`race${i}@example.test`)));
+      await owner.query("delete from leave_ledger using leave_accounts a where a.id = account_id and a.user_id = $1", [id]);
+      await owner.query("delete from leave_accounts where user_id = $1", [id]); // so that they are opened again
+      const open = () => query(c.alice, "select app.ensure_leave_accounts()");
+      const results = await Promise.allSettled([open(), withUser(c.admin, (tx) => people.deleteUser(tx, id)), open(), open()]);
+      for (const r of results) if (r.status === "rejected") errors.push(userMessage(r.reason) ?? String(r.reason));
+    }
+    expect(errors).toEqual([]);
+    expect((await owner.query("select 1 from profiles where email like 'race%'")).rowCount).toBe(0);
+  }, 30_000);
+
   it("a password reset ends sessions and replaces the password", async () => {
     const { id, password } = await withUser(c.admin, (tx) => people.createUser(tx, input("reset@example.test")));
     const cookie = cookieOf(await signIn("reset@example.test", password));

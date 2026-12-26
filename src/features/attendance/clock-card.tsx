@@ -32,7 +32,9 @@ const NEXT: Record<"working" | "on_break" | "idle", { action: Action; label: str
 };
 
 /** The timer is only a display. The server recalculates it from stored times on every load. */
-export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt }: { shiftMs: number; status: WorkStatus; workedMs: number; breakMs: number; loadedAt: string }) {
+export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt, checkedInAt, checkedOutAt, compact = false }: {
+  shiftMs: number; status: WorkStatus; workedMs: number; breakMs: number; loadedAt: string; checkedInAt: string | null; checkedOutAt: string | null; compact?: boolean;
+}) {
   const working = status === "working";
   const onBreak = status === "on_break";
   const elapsed = useElapsed(working || onBreak, `${loadedAt}${status}`);
@@ -40,6 +42,28 @@ export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt }: { sh
   const worked = workedMs + (working ? elapsed : 0);
   const paused = breakMs + (onBreak ? elapsed : 0);
   const progress = shiftMs > 0 ? Math.min(1, (worked + paused) / shiftMs) : 0;
+  const times = checkedInAt && (
+    <p className="text-sm text-muted-foreground">
+      Checked in <span className="font-medium text-foreground">{checkedInAt}</span>
+      {checkedOutAt && <>, checked out <span className="font-medium text-foreground">{checkedOutAt}</span></>}
+    </p>
+  );
+  if (compact) {
+    return (
+      <section aria-label="Work timer" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-linear-to-r from-accent to-card p-5 shadow-sm shadow-primary/5">
+        <div className="grid gap-1.5">
+          <span className="flex flex-wrap items-center gap-3">
+            <span className="text-3xl font-semibold tabular-nums" role="timer" aria-label="Worked today">{clock(worked)}</span><StatusTag value={status} />
+          </span>
+          {times || <p className="text-sm text-muted-foreground">Check in to start your day.</p>}
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          <ActionForm key={next.label} action={next.action} submit={next.label} size="lg" buttonClassName="h-11 px-6" className="grid gap-2" />
+          {(working || onBreak) && <ActionForm action={checkOutAction} submit="Check out" variant="outline" size="lg" buttonClassName="h-11 px-6" className="grid gap-2" confirm="Check out and stop the timer?" />}
+        </div>
+      </section>
+    );
+  }
   return (
     <section aria-label="Work timer" className="grid justify-items-center gap-5 rounded-3xl border bg-linear-to-b from-accent to-card p-6 text-center shadow-sm shadow-primary/5">
       <div className="relative grid size-64 place-items-center">
@@ -54,6 +78,7 @@ export function ClockCard({ status, workedMs, breakMs, shiftMs, loadedAt }: { sh
           <p className="text-xs text-muted-foreground">Breaks <span className="tabular-nums">{clock(paused)}</span></p>
         </div>
       </div>
+      {times}
       <div className="grid w-full max-w-xs gap-2">
         <ActionForm key={next.label} action={next.action} submit={next.label} size="lg" buttonClassName="h-14 w-full text-lg" className="grid gap-2" />
         {(working || onBreak) && (
