@@ -48,6 +48,13 @@ export const setTaskStatusAction = userAction(
   },
 );
 
+/** For video edits: saves the link and moves the task together, so neither happens without the other. */
+export const sendVideoForReviewAction = userAction([...everyone], z.object({ id, url: driveLink.optional() }), async ({ user, tx }, input) => {
+  if (input.url) await service.addLink(tx, input.id, user.id, input.url, "Video for review");
+  await service.setTaskStatus(tx, input.id, "in_review");
+  return "Sent for review.";
+});
+
 export const requestChangesAction = userAction(["admin", "manager"], z.object({ id, note: text("What to change", 2000) }), async ({ user, tx }, input) => {
   await service.requestChanges(tx, input.id, user.id, input.note);
   return "Sent back with your comment.";
