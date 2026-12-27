@@ -51,7 +51,7 @@ function NavLink({ item, href, count = 0, exact = false }: { item: Item; href: s
   return (
     <Link
       href={href} prefetch={false} aria-current={active ? "page" : undefined} data-tour={href}
-      className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", active && "bg-accent font-medium text-accent-foreground hover:bg-accent hover:text-accent-foreground")}
+      className={cn("flex items-center gap-3 rounded-sm px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", active && "bg-accent font-medium text-accent-foreground hover:bg-accent hover:text-accent-foreground")}
     >
       <Icon className="size-4.5 shrink-0" aria-hidden /><span className="flex-1">{item.label}</span>
       {count > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums"><span className="sr-only">waiting: </span>{count}</span>}
@@ -64,7 +64,7 @@ export function Sidebar({ role, waiting }: { role: Role; waiting: Waiting }) {
     <nav aria-label="Main" className="grid gap-5">
       {NAV[role].map((group, i) => (
         <div key={i} className="grid gap-0.5">
-          {group.title && <p className="px-3 pb-1 text-xs text-muted-foreground">{group.title}</p>}
+          {group.title && <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{group.title}</p>}
           {group.items.map((item) => <NavLink key={item.path} item={item} href={`/${role}${item.path}`} count={waiting[item.path]} exact={item.path === ""} />)}
         </div>
       ))}

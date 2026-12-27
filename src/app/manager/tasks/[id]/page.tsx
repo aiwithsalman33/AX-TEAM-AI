@@ -4,6 +4,6 @@ import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Task" };
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <TaskPage user={await requireUser("manager")} id={(await params).id} />;
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
+  return <TaskPage user={await requireUser("manager")} id={(await params).id} activity={(await searchParams).activity} />;
 }

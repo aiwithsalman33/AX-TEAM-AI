@@ -1,15 +1,17 @@
 import { CalendarDays, Clock, Layers, ListChecks } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionButton, FormDialog } from "@/components/action-form";
-import { Empty, PageTitle, Progress, Section, Stat, StatGrid, StatusTag, Tag, TextLink } from "@/components/page";
+import { Empty, PageTitle, Progress, Section, Stat, StatGrid, Tag, TextLink } from "@/components/page";
+import { Button } from "@/components/ui/button";
 import { withUser } from "@/db/client";
-import { clock, staff } from "@/features/attendance/service";
+import { clock } from "@/features/attendance/service";
 import { listTeams } from "@/features/people/service";
-import { isOverdue } from "@/features/tasks/service";
-import { StatusButtons } from "@/features/tasks/status-buttons";
+import { StatusSelect, TimerButton } from "@/features/tasks/controls";
+import { PriorityIcon, TimeSpent, TypeIcon } from "@/features/tasks/issue";
+import { assignablePeople, toIssues } from "@/features/tasks/service";
 import { TaskForm } from "@/features/tasks/task-form";
-import { doneStages, TimeSpent } from "@/features/tasks/views";
 import type { CurrentUser } from "@/lib/session";
 import { formatDate, formatDuration } from "@/lib/time";
 import { archiveProjectAction } from "./actions";
@@ -20,10 +22,14 @@ import { projectDetail, projectOptions } from "./service";
 export async function ProjectPage({ user, id }: { user: CurrentUser; id: string }) {
   if (!z.uuid().safeParse(id).success) notFound();
   const canManage = user.role !== "employee";
-  const data = await withUser(user.id, async (tx) => ({
-    detail: await projectDetail(tx, id), ...(await clock(tx)), projects: canManage ? await projectOptions(tx) : [],
-    teams: canManage ? await listTeams(tx) : [], members: canManage ? (await staff(tx)).filter((p) => p.role === "employee") : [],
-  }));
+  const data = await withUser(user.id, async (tx) => {
+    const [detail, time] = [await projectDetail(tx, id), await clock(tx)];
+    return {
+      detail, ...time, issues: new Map((await toIssues(tx, user, detail?.modules.map((m) => ({ ...m, team: null })) ?? [], time.today)).map((i) => [i.id, i])),
+      projects: canManage ? await projectOptions(tx) : [],
+      teams: canManage ? await listTeams(tx) : [], members: canManage ? await assignablePeople(tx) : [],
+    };
+  });
   if (!data.detail) notFound();
   const { project, team, department, progress, modules } = data.detail;
   const { today } = data;
@@ -32,6 +38,7 @@ export async function ProjectPage({ user, id }: { user: CurrentUser; id: string 
   return (
     <>
       <PageTitle back={{ href: `/${user.role}/projects`, label: "All projects" }} title={project.name} description={<span className="flex flex-wrap items-center gap-2">{department}, {team} {archived ? <Tag>Archived</Tag> : <Timing project={project} progress={progress} today={today} />}</span>}>
+        <Button asChild variant="outline" size="sm"><Link href={`/${user.role}/tasks?project=${id}`} prefetch={false}>Open board</Link></Button>
         {canManage && (
           <>
             {!archived && (
@@ -57,21 +64,24 @@ export async function ProjectPage({ user, id }: { user: CurrentUser; id: string 
       <Section title={canManage ? "Modules" : "My modules"} description={canManage ? undefined : "You see the modules that are assigned to you."}>
         {modules.length === 0 && <Empty>{canManage ? "There are no modules yet. Add the first one." : "No module of this project is assigned to you."}</Empty>}
         <ol className="divide-y">
-          {modules.map(({ task, assignee, extras }) => (
+          {modules.map(({ task, extras }) => {
+            const issue = data.issues.get(task.id)!;
+            return (
             <li key={task.id} className="grid gap-4 py-5 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-8">
               <div className="grid content-start gap-3">
-                <div className="flex flex-wrap items-center gap-2"><h3><TextLink href={`/${user.role}/tasks/${task.id}`}>{task.title}</TextLink></h3><StatusTag value={task.status} />{isOverdue(task, today) && <Tag tone="bad">Overdue</Tag>}</div>
-                <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>{assignee ?? "Nobody assigned"}</span><span>{task.dueDate ? `Due ${formatDate(task.dueDate)}` : "No due date"}</span><TimeSpent extras={extras} /></p>
-                <div className="flex flex-wrap gap-2"><StatusButtons id={task.id} status={task.status} canManage={canManage} running={extras.running} /></div>
+                <div className="flex flex-wrap items-center gap-2"><TypeIcon type={issue.type} /><span className="text-xs font-medium text-muted-foreground">{issue.key}</span><h3><TextLink href={`/${user.role}/tasks/${task.id}`}>{task.title}</TextLink></h3><PriorityIcon priority={issue.priority} />{issue.overdue && <Tag tone="bad">Overdue</Tag>}</div>
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>{issue.assignee ?? "Unassigned"}</span><span>{issue.due ? `Due ${issue.due}` : "No due date"}</span><TimeSpent ms={issue.ms} running={issue.running} /></p>
+                <div className="flex flex-wrap items-center gap-2"><StatusSelect issue={issue} /><TimerButton issue={issue} /></div>
               </div>
               <div className="grid content-start gap-2 text-sm">
-                {extras.stages.length === 0 ? <p className="text-muted-foreground">No stages</p> : <Progress done={doneStages(extras)} total={extras.stages.length} label={`Stages of ${task.title} done`} />}
+                {extras.stages.length === 0 ? <p className="text-muted-foreground">No stages</p> : <Progress done={issue.stagesDone} total={extras.stages.length} label={`Stages of ${task.title} done`} />}
                 <ol className="grid gap-1.5">
                   {extras.stages.map((s) => <li key={s.id} className="flex items-start gap-2.5"><span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${s.doneAt ? "bg-emerald-500" : "bg-border"}`} /><span className={`min-w-0 break-words ${s.doneAt ? "text-muted-foreground" : ""}`}>{s.title}<span className="sr-only">: {s.doneAt ? "done" : "open"}</span></span></li>)}
                 </ol>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ol>
       </Section>
     </>

@@ -3,9 +3,10 @@ import { check, date, index, integer, pgEnum, pgTable, text, timestamp, uniqueIn
 import { profiles, teams } from "./people";
 import { driveUrl } from "./shared";
 
-export const taskType = pgEnum("task_type", ["general", "video_edit"]);
+export const taskType = pgEnum("task_type", ["general", "video_edit", "story", "bug"]);
 export const taskPriority = pgEnum("task_priority", ["low", "medium", "high", "urgent"]);
-export const taskStatus = pgEnum("task_status", ["todo", "in_progress", "completed"]);
+/** In the order of the workflow. The database lets a task move forward one step at a time. */
+export const taskStatus = pgEnum("task_status", ["backlog", "todo", "in_progress", "in_review", "completed"]);
 
 /** A larger piece of work of one team. Its modules are tasks. */
 export const projects = pgTable(
@@ -32,6 +33,8 @@ export const tasks = pgTable(
   "tasks",
   {
     id: uuid().primaryKey().defaultRandom(),
+    /** Shown as AX-12. Never changes and is never used again. */
+    number: integer().notNull().generatedAlwaysAsIdentity(),
     teamId: uuid().notNull().references(() => teams.id),
     /** Set when the task is a module of a project. */
     projectId: uuid().references(() => projects.id),
@@ -48,6 +51,7 @@ export const tasks = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    uniqueIndex("tasks_number").on(t.number),
     index().on(t.teamId, t.status),
     index().on(t.assigneeId, t.status),
     index().on(t.projectId),

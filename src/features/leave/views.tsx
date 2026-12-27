@@ -105,7 +105,7 @@ export function LeaveDecisions({ items, isAdmin, base }: { items: LeaveToDecide[
   );
 }
 
-export function OverrideButton({ id, name }: { id: string; name: string }) {
+function OverrideButton({ id, name }: { id: string; name: string }) {
   return (
     <FormDialog trigger="Override" title={`Override ${name}'s leave`} description="Your reason is recorded and shown to the employee.">
       <ActionForm action={overrideLeaveAction} submit="Override">

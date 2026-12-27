@@ -4,21 +4,20 @@ import { withUser } from "@/db/client";
 import { ClockCard } from "@/features/attendance/clock-card";
 import { myDay } from "@/features/attendance/service";
 import { MissedCheckOut, SessionTable } from "@/features/attendance/views";
-import { myTasks, taskExtras } from "@/features/tasks/service";
-import { TaskCard } from "@/features/tasks/views";
+import { IssueCard } from "@/features/tasks/issue-card";
+import { listTasks, toIssues } from "@/features/tasks/service";
 import { requireUser } from "@/lib/session";
 import { formatDate, formatDuration } from "@/lib/time";
 
 export default async function EmployeeHome() {
   const user = await requireUser("employee");
-  const { day, tasks, extras } = await withUser(user.id, async (tx) => {
+  const { day, tasks } = await withUser(user.id, async (tx) => {
     const day = await myDay(tx, user.id);
-    const tasks = (await myTasks(tx, user.id)).filter((t) => t.status !== "completed");
-    return { day, tasks, extras: await taskExtras(tx, tasks.map((t) => t.id)) };
+    return { day, tasks: await toIssues(tx, user, await listTasks(tx, { assigneeId: user.id, statuses: ["todo", "in_progress", "in_review"] }), day.today) };
   });
   const { today, week, month } = day;
   // The running task first, then what is already started.
-  const rank = (t: (typeof tasks)[number]) => (extras(t.id).running ? 0 : t.status === "in_progress" ? 1 : 2);
+  const rank = (t: (typeof tasks)[number]) => (t.running ? 0 : t.status === "in_progress" ? 1 : t.status === "todo" ? 2 : 3);
   const next = tasks.toSorted((a, b) => rank(a) - rank(b)).slice(0, 4);
   return (
     <>
@@ -28,7 +27,7 @@ export default async function EmployeeHome() {
         <ClockCard {...day.clock} />
         <Section title="My open tasks" action={<TextLink href="/employee/tasks">All tasks</TextLink>}>
           {tasks.length === 0 ? <Empty>You have no open tasks.</Empty> : (
-            <div className="grid gap-4 xl:grid-cols-2">{next.map((t) => <TaskCard key={t.id} task={t} extras={extras(t.id)} today={today} base="/employee" canManage={false} />)}</div>
+            <div className="grid gap-4 xl:grid-cols-2">{next.map((t) => <IssueCard key={t.id} issue={t} base="/employee" />)}</div>
           )}
         </Section>
       </div>

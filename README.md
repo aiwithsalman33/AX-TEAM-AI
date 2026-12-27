@@ -156,7 +156,7 @@ Changing the database:
 | `app_definer` | Owns helper functions. Cannot log in |
 | `app_backup` | Backups. Read-only |
 
-**Rules in the database.** Triggers and constraints in `drizzle/` set attendance times from the database clock and enforce one open session, the order of task statuses, the Drive link rule, leave notice and balances, and who may decide what.
+**Rules in the database.** Triggers and constraints in `drizzle/` set attendance times from the database clock and enforce one open session, the steps of a task and who approves it, the Drive link rule, leave notice and balances, and who may decide what.
 
 **Good to know**
 
@@ -165,7 +165,10 @@ Changing the database:
 - Signing out also checks out, and the sign-in page then shows the time and the hours worked.
 - Managers see their departments, teams and members under **My team**. Choose a name there, or under **Users** as an admin, to see that person's attendance, leave with approvals, and tasks. An admin can also correct sessions there.
 - Managers can invite people to their own teams under **My team**. The account is always an employee account and works at once. Other roles and teams need an admin.
-- A project belongs to one team and has a start and a due date. Its modules are tasks, and a task can have stages. All stages must be done before the task can be completed.
+- A project belongs to one team and has a start and a due date. Its modules are tasks, and a task can have stages. All stages must be done before the task goes to review.
+- A task has a key such as AX-12 and moves one step at a time: Backlog, To do, In progress, In review, Done. The assignee takes it up to the review. A manager of the team or an admin approves it, or sends it back with a comment. Only they can plan a task from the backlog or move one back.
+- **Tasks** has a board, where cards can be dragged, a list that can be sorted, and a backlog.
+- Managers can have tasks too. Nobody approves their own work: another manager of the team does, or an admin if there is none. Admins see each manager's work on the dashboard and on the manager's page under **Users**.
 - The assignee presses **Start** on a task to record time. One task runs at a time, only while the person is checked in. A break pauses it, and checking out stops it. After a forgotten check-out, the running time counts as zero.
 - Managers and admins see the time per task on their dashboard, on the task, on the person's page and under **Reports → Time on tasks**.
 - Everyone has a guide with pictures, and a short tour that starts at the first sign-in. The texts are in `src/features/guide`.

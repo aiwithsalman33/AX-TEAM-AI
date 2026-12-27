@@ -3,7 +3,7 @@ import { withUser } from "@/db/client";
 import { checkIn, checkOut, liveBoard, resumeWork, startBreak } from "@/features/attendance/service";
 import { createProject, listProjects, projectDetail, updateProject } from "@/features/projects/service";
 import { buildReport } from "@/features/reports/service";
-import { addStages, createTask, pauseTask, setStageDone, setTaskStatus, startTask, taskDetail, taskExtras, updateTask } from "@/features/tasks/service";
+import { addStages, assignablePeople, countToReview, createTask, listTasks, pauseTask, requestChanges, setStageDone, setTaskStatus, startTask, taskDetail, taskExtras, tasksToReview, toIssues, updateTask } from "@/features/tasks/service";
 import { finishTour } from "@/features/people/service";
 import { applyForLeave, waitingFor } from "@/features/leave/service";
 import type { CurrentUser } from "@/lib/session";
@@ -71,7 +71,7 @@ describe("stages", () => {
     const after = (await extras(c.managerA, own)).stages[0]!;
     expect(after.doneBy).toBe(c.alice);
     expect(Date.now() - after.doneAt!.getTime()).toBeLessThan(60_000);
-    await expect(withUser(c.alice, (tx) => setTaskStatus(tx, own, "completed"))).rejects.toMatchObject({ cause: { message: expect.stringContaining("Finish every stage") } });
+    await expect(withUser(c.alice, (tx) => setTaskStatus(tx, own, "in_review"))).rejects.toMatchObject({ cause: { message: expect.stringContaining("Finish every stage") } });
   });
 
   it("cannot be seen, changed or renamed by others", async () => {
@@ -129,13 +129,13 @@ describe("time on tasks", () => {
     expect((await query(c.amir, "select 1 from task_time_entries where user_id = $1", [c.alice])).rowCount).toBe(0);
   });
 
-  it("stops at check-out, on completion and on reassignment", async () => {
+  it("stops at check-out, on review and on reassignment", async () => {
     await withUser(c.alice, (tx) => checkOut(tx, c.alice));
     expect((await extras(c.alice, own)).running).toBe(false);
     await withUser(c.alice, (tx) => checkIn(tx, c.alice));
     await withUser(c.alice, (tx) => startTask(tx, own));
     for (const s of (await extras(c.alice, own)).stages.filter((s) => !s.doneAt)) await withUser(c.alice, (tx) => setStageDone(tx, s.id, true));
-    await withUser(c.alice, (tx) => setTaskStatus(tx, own, "completed"));
+    await withUser(c.alice, (tx) => setTaskStatus(tx, own, "in_review"));
     expect((await extras(c.alice, own)).running).toBe(false);
     const third = await task(c.alice, "Third");
     await withUser(c.alice, (tx) => startTask(tx, third));
@@ -156,6 +156,62 @@ describe("time on tasks", () => {
     expect(report.header).toEqual(["Date", "Employee", "Department", "Team", "Project", "Task", "Hours"]);
     expect(report.rows.some((r) => r[4] === "Portal" && r[5] === "Sign-in" && Number(r[6]) >= 1)).toBe(true);
     expect((await withUser(c.bob, (tx) => buildReport(tx, "time", { from: "2000-01-01", to: "2100-01-01" }))).rows).toEqual([]);
+  });
+});
+
+describe("review", () => {
+  const as = (id: string, role: string) => ({ id, role }) as CurrentUser;
+
+  it("waits for the manager of the team, and goes back with a comment", async () => {
+    const ids = async (user: CurrentUser) => (await withUser(user.id, (tx) => tasksToReview(tx, user))).map((t) => t.task.id);
+    expect(await ids(as(c.managerA, "manager"))).toEqual([own]);
+    expect(await withUser(c.managerA, (tx) => countToReview(tx, as(c.managerA, "manager")))).toBe(1);
+    expect(await ids(as(c.managerB, "manager"))).toEqual([]);
+    expect(await ids(as(c.alice, "employee"))).toEqual([]);
+    expect(await ids(as(c.admin, "admin"))).not.toContain(own); // its manager decides
+    await expect(withUser(c.managerB, (tx) => requestChanges(tx, own, c.managerB, "x"))).rejects.toThrow("not in review");
+    await withUser(c.managerA, (tx) => requestChanges(tx, own, c.managerA, "Use the new logo"));
+    const detail = (await withUser(c.alice, (tx) => taskDetail(tx, own)))!;
+    expect(detail.task.status).toBe("in_progress");
+    expect(detail.comments.at(-1)!.body).toBe("Changes requested: Use the new logo");
+    await withUser(c.alice, (tx) => setTaskStatus(tx, own, "in_review"));
+    await withUser(c.managerA, (tx) => setTaskStatus(tx, own, "completed"));
+  });
+
+  it("of a manager's own work goes to the admin, who sees who did it", async () => {
+    const id = await withUser(c.managerA, (tx) => createTask(tx, c.managerA, { teamId: c.teamA, assigneeId: c.managerA, title: "Plan the quarter", type: "story", priority: "high" }));
+    await withUser(c.managerA, (tx) => checkIn(tx, c.managerA));
+    await withUser(c.managerA, (tx) => startTask(tx, id));
+    await withUser(c.managerA, (tx) => setTaskStatus(tx, id, "in_review"));
+    await expect(withUser(c.managerA, (tx) => startTask(tx, id))).rejects.toMatchObject({ cause: { message: "This task is in review" } });
+    expect(await withUser(c.managerA, (tx) => countToReview(tx, as(c.managerA, "manager")))).toBe(0);
+    const [mine] = await withUser(c.managerA, async (tx) => toIssues(tx, as(c.managerA, "manager"), await listTasks(tx, { assigneeId: c.managerA }), "2026-01-01"));
+    expect(mine).toMatchObject({ assignee: "manager", moves: ["backlog", "todo", "in_progress"], timer: false });
+    const waiting = await withUser(c.admin, async (tx) => toIssues(tx, as(c.admin, "admin"), await tasksToReview(tx, as(c.admin, "admin")), "2026-01-01"));
+    expect(waiting.find((t) => t.id === id)).toMatchObject({ assignee: "manager", moves: ["backlog", "todo", "in_progress", "completed"] });
+
+    // With a second manager in the team, that one decides, and both see each other's names.
+    await owner.query("insert into team_managers (team_id, manager_id) values ($1, $2)", [c.teamA, c.managerB]);
+    expect((await withUser(c.managerB, (tx) => tasksToReview(tx, as(c.managerB, "manager")))).map((t) => [t.task.id, t.assignee])).toEqual([[id, "manager"]]);
+    expect((await withUser(c.admin, (tx) => tasksToReview(tx, as(c.admin, "admin")))).map((t) => t.task.id)).not.toContain(id);
+    expect((await withUser(c.managerA, assignablePeople)).map((p) => p.id)).toContain(c.managerB);
+    await owner.query("delete from team_managers where team_id = $1 and manager_id = $2", [c.teamA, c.managerB]);
+  });
+});
+
+describe("the task list", () => {
+  it("searches by key and title, filters and sorts", async () => {
+    const find = async (filter: Parameters<typeof listTasks>[1]) => (await withUser(c.managerA, (tx) => listTasks(tx, filter))).map((t) => t.task.title);
+    const { rows } = await owner.query("select number from tasks where id = $1", [own]);
+    expect(await find({ search: `ax-${rows[0].number}` })).toEqual(["Sign-in"]);
+    expect(await find({ search: "SIGN" })).toEqual(["Sign-in"]);
+    expect(await find({ search: "%" })).toEqual([]); // not a wildcard
+    expect(await find({ type: "story" })).toEqual(["Plan the quarter"]);
+    expect(await find({ projectId: project, statuses: ["completed"] })).toEqual(["Sign-in"]);
+    expect(await find({ assigneeId: "none" })).toEqual([]);
+    const byTitle = await find({ sort: "title", descending: true });
+    expect(byTitle).toEqual(byTitle.toSorted().reverse());
+    expect(await withUser(c.managerB, (tx) => listTasks(tx, { projectId: project }))).toEqual([]);
   });
 });
 

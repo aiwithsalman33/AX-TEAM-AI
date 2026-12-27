@@ -1,20 +1,22 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { departments, profiles, projects, taskComments, taskLinks, tasks, taskStages, taskStatusHistory, taskTimeEntries, teams } from "@/db/schema";
 import { UserError } from "@/lib/errors";
+import type { CurrentUser } from "@/lib/session";
+import { formatDate } from "@/lib/time";
+import { type Issue, movesFrom, type TaskPriority, taskKey, type TaskStatus, type TaskType } from "./workflow";
 
-export type TaskStatus = typeof tasks.$inferSelect.status;
 export type TaskInput = {
   teamId: string; projectId?: string; assigneeId?: string; title: string; description?: string;
-  type: "general" | "video_edit"; priority: "low" | "medium" | "high" | "urgent"; dueDate?: string;
+  type: TaskType; priority: TaskPriority; dueDate?: string;
 };
 
 const values = (input: TaskInput) => ({
   ...input, projectId: input.projectId ?? null, assigneeId: input.assigneeId ?? null, description: input.description ?? null, dueDate: input.dueDate ?? null,
 });
 
-export async function createTask(tx: Tx, createdBy: string, { stages = [], ...input }: TaskInput & { stages?: string[] }) {
-  const [row] = await tx.insert(tasks).values({ ...values(input), createdBy }).returning({ id: tasks.id });
+export async function createTask(tx: Tx, createdBy: string, { stages = [], status, ...input }: TaskInput & { stages?: string[]; status?: "backlog" | "todo" }) {
+  const [row] = await tx.insert(tasks).values({ ...values(input), status, createdBy }).returning({ id: tasks.id });
   await insertStages(tx, row!.id, createdBy, stages, 0);
   return row!.id;
 }
@@ -89,8 +91,16 @@ async function change(tx: Tx, id: string, set: Partial<typeof tasks.$inferInsert
 }
 
 export const updateTask = (tx: Tx, id: string, input: TaskInput) => change(tx, id, values(input));
-/** The order of statuses, who may reopen and the Drive link rule are enforced by the database. */
+/** The order of steps, who approves and the Drive link rule are enforced by the database. */
 export const setTaskStatus = (tx: Tx, id: string, status: TaskStatus) => change(tx, id, { status });
+
+/** Sends work back to its assignee with a comment that says what to change. */
+export async function requestChanges(tx: Tx, id: string, authorId: string, note: string) {
+  const sent = await tx.update(tasks).set({ status: "in_progress" }).where(and(eq(tasks.id, id), eq(tasks.status, "in_review"))).returning({ id: tasks.id });
+  if (sent.length === 0) throw new UserError("This task is not in review any more.");
+  await addComment(tx, id, authorId, `Changes requested: ${note}`);
+}
+
 export const archiveTask = (tx: Tx, id: string) => change(tx, id, { archivedAt: sql`now()` });
 
 export async function addComment(tx: Tx, taskId: string, authorId: string, body: string) {
@@ -106,41 +116,108 @@ export async function removeLink(tx: Tx, id: string) {
   if (removed.length === 0) throw new UserError("You cannot remove this link.");
 }
 
-export type TaskFilter = { teamId?: string; departmentId?: string; assigneeId?: string; from?: string; to?: string; recent?: boolean };
+export type TaskFilter = {
+  teamId?: string; departmentId?: string; projectId?: string; assigneeId?: string | "none"; type?: TaskType; priority?: TaskPriority; statuses?: TaskStatus[];
+  /** Part of the title, or a key such as AX-12. */
+  search?: string; from?: string; to?: string; recent?: boolean; where?: SQL; sort?: TaskSort; descending?: boolean;
+};
 
 /** Leaves out tasks that were completed long ago. They stay in the reports. */
 const isRecent = sql`(${tasks.status} <> 'completed' or ${tasks.updatedAt} > now() - interval '30 days')`;
 
+/** A manager cannot read the profile of another manager, so that name comes from a function. */
+const assigneeName = sql<string | null>`case when ${tasks.assigneeId} is not null then coalesce(${profiles.name}, app.task_assignee(${tasks.id})) end`;
+
+const SORTS = { key: tasks.number, title: sql`lower(${tasks.title})`, status: tasks.status, assignee: assigneeName, priority: tasks.priority, due: tasks.dueDate };
+export type TaskSort = keyof typeof SORTS;
+export const isSort = (value: unknown): value is TaskSort => typeof value === "string" && Object.hasOwn(SORTS, value);
+
+function matches(search: string) {
+  const number = /^(?:ax-)?(\d{1,9})$/i.exec(search)?.[1];
+  return or(sql`position(lower(${search}) in lower(${tasks.title})) > 0`, number ? eq(tasks.number, Number(number)) : undefined);
+}
+
 /** `from` and `to` filter by creation date in the company timezone. */
 export async function listTasks(tx: Tx, filter: TaskFilter = {}, timezone = "UTC") {
   const created = sql`(${tasks.createdAt} at time zone ${timezone})::date`;
+  const usual = [sql`${tasks.dueDate} asc nulls last`, desc(tasks.priority), asc(tasks.createdAt)];
   return tx
     .select({
-      task: tasks, team: teams.name, department: departments.name, assignee: profiles.name,
+      task: tasks, team: teams.name, department: departments.name, assignee: assigneeName,
       completedAt: sql<string | null>`(select max(h.changed_at)::text from ${taskStatusHistory} h
         where h.task_id = ${tasks.id} and h.to_status = 'completed' and ${tasks.status} = 'completed')`,
     })
     .from(tasks)
-    .innerJoin(teams, eq(teams.id, tasks.teamId))
-    .innerJoin(departments, eq(departments.id, teams.departmentId))
+    // Left joins, because an employee who changed team keeps tasks of a team they no longer see.
+    .leftJoin(teams, eq(teams.id, tasks.teamId))
+    .leftJoin(departments, eq(departments.id, teams.departmentId))
     .leftJoin(profiles, eq(profiles.userId, tasks.assigneeId))
     .where(and(
       isNull(tasks.archivedAt),
       filter.teamId ? eq(tasks.teamId, filter.teamId) : undefined,
       filter.departmentId ? eq(teams.departmentId, filter.departmentId) : undefined,
-      filter.assigneeId ? eq(tasks.assigneeId, filter.assigneeId) : undefined,
+      filter.projectId ? eq(tasks.projectId, filter.projectId) : undefined,
+      filter.assigneeId === "none" ? isNull(tasks.assigneeId) : filter.assigneeId ? eq(tasks.assigneeId, filter.assigneeId) : undefined,
+      filter.type ? eq(tasks.type, filter.type) : undefined,
+      filter.priority ? eq(tasks.priority, filter.priority) : undefined,
+      filter.statuses ? inArray(tasks.status, filter.statuses) : undefined,
+      filter.search ? matches(filter.search) : undefined,
       filter.recent ? isRecent : undefined,
       filter.from ? gte(created, filter.from) : undefined,
       filter.to ? lte(created, filter.to) : undefined,
+      filter.where,
     ))
-    .orderBy(sql`${tasks.dueDate} asc nulls last`, desc(tasks.priority), asc(tasks.createdAt));
+    .orderBy(...(filter.sort ? [sql`${SORTS[filter.sort]} ${sql.raw(filter.descending ? "desc" : "asc")} nulls last`] : []), ...usual);
+}
+export type TaskRow = Awaited<ReturnType<typeof listTasks>>[number];
+
+/** Work this person has to approve. An admin decides where no other manager can. */
+const toReview = (user: Pick<CurrentUser, "id" | "role">) => and(
+  isNull(tasks.archivedAt), eq(tasks.status, "in_review"),
+  user.role === "admin" ? sql`not app.task_has_reviewer(${tasks.id})`
+    : user.role === "manager" ? sql`${tasks.teamId} = any (app.managed_teams()) and ${tasks.assigneeId} is distinct from ${user.id}::uuid`
+    : sql`false`,
+)!;
+
+export const tasksToReview = (tx: Tx, user: Pick<CurrentUser, "id" | "role">) => listTasks(tx, { where: toReview(user) });
+export const countToReview = (tx: Tx, user: Pick<CurrentUser, "id" | "role">) => tx.$count(tasks, toReview(user));
+
+/** The people who can be given a task, with their team. A manager appears once per team. */
+export async function assignablePeople(tx: Tx) {
+  const { rows } = await tx.execute<{ team_id: string; user_id: string; name: string }>(sql`select * from app.assignable_people() order by name`);
+  return rows.map((r) => ({ id: r.user_id, name: r.name, teamId: r.team_id }));
 }
 
-/** For an employee's own list, including tasks that stayed with an earlier team. */
-export async function myTasks(tx: Tx, userId: string) {
-  return tx.select().from(tasks).where(and(eq(tasks.assigneeId, userId), isNull(tasks.archivedAt), isRecent))
-    .orderBy(sql`${tasks.dueDate} asc nulls last`, desc(tasks.priority));
+/** The teams whose tasks a manager runs. An admin runs all of them. */
+async function managedTeams(tx: Tx): Promise<Set<string>> {
+  const { rows } = await tx.execute<{ id: string }>(sql`select unnest(app.managed_teams()) as id`);
+  return new Set(rows.map((r) => r.id));
 }
+
+export async function viewerOf(tx: Tx, user: Pick<CurrentUser, "id" | "role">) {
+  const admin = user.role === "admin";
+  const managed = user.role === "manager" ? await managedTeams(tx) : new Set<string>();
+  return (task: { teamId: string; assigneeId: string | null }) => ({ admin, manages: admin || managed.has(task.teamId), own: task.assigneeId === user.id });
+}
+
+/** Adds stages, time and the possible moves to a list of tasks. */
+export async function toIssues(tx: Tx, user: Pick<CurrentUser, "id" | "role">, rows: Pick<TaskRow, "task" | "assignee" | "team">[], today: string): Promise<Issue[]> {
+  const viewer = await viewerOf(tx, user);
+  const extras = await taskExtras(tx, rows.map((r) => r.task.id));
+  return rows.map(({ task, assignee, team }) => {
+    const { stages, ms, running, project } = extras(task.id);
+    const as = viewer(task);
+    return {
+      id: task.id, key: taskKey(task.number), title: task.title, type: task.type, priority: task.priority, status: task.status,
+      due: task.dueDate && formatDate(task.dueDate), overdue: isOverdue(task, today), assignee, team, project,
+      stagesDone: stages.filter((s) => s.doneAt).length, stages: stages.length, ms, running,
+      moves: movesFrom(task.status, as), timer: canRecordTime(task, user),
+    };
+  });
+}
+
+export const canRecordTime = (task: { status: TaskStatus; assigneeId: string | null }, user: Pick<CurrentUser, "id" | "role">) =>
+  user.role !== "admin" && task.assigneeId === user.id && (task.status === "todo" || task.status === "in_progress");
 
 export async function taskDetail(tx: Tx, id: string) {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, id));

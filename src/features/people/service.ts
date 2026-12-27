@@ -91,8 +91,14 @@ export async function listUsers(tx: Tx) {
     .leftJoin(teams, eq(teams.id, profiles.teamId))
     .leftJoin(departments, eq(departments.id, teams.departmentId))
     .orderBy(asc(profiles.name));
-  const managed = await tx.select().from(teamManagers);
-  return users.map((u) => ({ ...u, managedTeamIds: managed.filter((m) => m.managerId === u.profile.userId).map((m) => m.teamId) }));
+  const managed = await managedTeams(tx);
+  return users.map((u) => ({ ...u, managedTeamIds: managed.get(u.profile.userId) ?? [] }));
+}
+
+/** The IDs of the teams of each manager. */
+export async function managedTeams(tx: Tx): Promise<Map<string, string[]>> {
+  const rows = await tx.select().from(teamManagers);
+  return new Map([...Map.groupBy(rows, (m) => m.managerId)].map(([id, own]) => [id, own.map((m) => m.teamId)]));
 }
 
 /** One person with their teams and managers, or null if the current user may not see them. */

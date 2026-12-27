@@ -7,6 +7,7 @@ import {
 import { UserError } from "@/lib/errors";
 import { datesBetween, formatDuration, formatTime, fromLocal, startOfMonth, startOfWeek, toLocalDate } from "@/lib/time";
 import { timeSince } from "../tasks/service";
+import type { TaskStatus } from "../tasks/workflow";
 import { type DayPart, type DaySummary, sessionStatus, sessionTotals, shiftFor, shiftLengthMs, summariseDay, type WorkSession, type WorkStatus } from "./summary";
 
 /** Runs a query once per transaction, for values that several functions of one page need. */
@@ -30,7 +31,7 @@ export const clock = oncePerTx(async (tx) => {
 
 const allShifts = oncePerTx(async (tx) => tx.select().from(shiftSettings));
 
-export async function flagStaleSessions(tx: Tx) {
+async function flagStaleSessions(tx: Tx) {
   await tx.execute(sql`select app.flag_stale_sessions()`);
 }
 
@@ -43,7 +44,7 @@ async function withBreaks(tx: Tx, rows: (typeof workSessions.$inferSelect)[]): P
 
 const isOpen = and(isNull(workSessions.checkOutAt), isNull(workSessions.flaggedAt));
 
-export async function openSession(tx: Tx, userId: string) {
+async function openSession(tx: Tx, userId: string) {
   const rows = await tx.select().from(workSessions).where(and(eq(workSessions.userId, userId), isOpen));
   return (await withBreaks(tx, rows))[0] ?? null;
 }
@@ -93,7 +94,7 @@ export async function forgottenCheckOuts(tx: Tx) {
   return withBreaks(tx, await tx.select().from(workSessions).where(and(isNull(workSessions.checkOutAt), isNotNull(workSessions.flaggedAt))).orderBy(desc(workSessions.checkInAt)).limit(50));
 }
 
-export async function approvedLeaveBetween(tx: Tx, from: string, to: string, userId?: string) {
+async function approvedLeaveBetween(tx: Tx, from: string, to: string, userId?: string) {
   return tx
     .select({ userId: leaveRequests.userId, startDate: leaveRequests.startDate, endDate: leaveRequests.endDate, dayPart: leaveRequests.dayPart })
     .from(leaveRequests)
@@ -101,7 +102,7 @@ export async function approvedLeaveBetween(tx: Tx, from: string, to: string, use
 }
 
 /** Combines two half days on the same date into a full day. */
-export function leaveOn(date: string, leave: { startDate: string; endDate: string; dayPart: DayPart }[]): DayPart | undefined {
+function leaveOn(date: string, leave: { startDate: string; endDate: string; dayPart: DayPart }[]): DayPart | undefined {
   const found = leave.filter((l) => l.startDate <= date && l.endDate >= date);
   return found.length > 1 ? "full" : found[0]?.dayPart;
 }
@@ -169,7 +170,7 @@ export async function attendanceDays(tx: Tx, from: string, to: string, filter: P
 
 export type LiveStatus = WorkStatus | "on_leave";
 
-export type TaskToday = { id: string; title: string; status: "todo" | "in_progress" | "completed"; ms: number; running: boolean };
+export type TaskToday = { id: string; title: string; status: TaskStatus; ms: number; running: boolean };
 
 /** What each person worked on today, and what they still have to do today. */
 async function tasksToday(tx: Tx, userIds: string[], checkIns: Map<string, Date>, midnight: Date, today: string): Promise<Map<string, TaskToday[]>> {

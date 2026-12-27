@@ -6,6 +6,7 @@ import { date, optionalId } from "@/lib/validation";
 import { attendanceDays, clock } from "../attendance/service";
 import { listLeave } from "../leave/service";
 import { isOverdue, listTasks, taskExtras, timeByDay } from "../tasks/service";
+import { STATUS_LABEL, STATUSES, taskKey, TYPE_LABEL } from "../tasks/workflow";
 
 export const REPORTS = { attendance: "Attendance", tasks: "Tasks", time: "Time on tasks", leave: "Leave" } as const;
 export type ReportKind = keyof typeof REPORTS;
@@ -67,15 +68,14 @@ export async function buildReport(tx: Tx, kind: ReportKind, f: ReportFilter): Pr
     const n = (test: (t: (typeof list)[number]) => boolean) => list.filter(test).length;
     const extras = await taskExtras(tx, list.map((t) => t.task.id));
     return {
-      header: ["Created", "Task", "Type", "Department", "Team", "Assignee", "Priority", "Status", "Due", "Overdue", "Completed", "Project", "Hours"],
+      header: ["Key", "Created", "Task", "Type", "Department", "Team", "Assignee", "Priority", "Status", "Due", "Overdue", "Completed", "Project", "Hours"],
       rows: list.map(({ task, team, department, assignee, completedAt }) => [
-        local(task.createdAt), task.title, label(task.type), department, team, assignee ?? "", label(task.priority), label(task.status),
+        taskKey(task.number), local(task.createdAt), task.title, TYPE_LABEL[task.type], department ?? "", team ?? "", assignee ?? "", label(task.priority), STATUS_LABEL[task.status],
         task.dueDate ?? "", isOverdue(task, today) ? "Yes" : "", local(completedAt ? new Date(completedAt) : null),
         extras(task.id).project ?? "", hours(extras(task.id).ms),
       ]),
       summary: [
-        ["Tasks", list.length], ["To do", n((t) => t.task.status === "todo")], ["In progress", n((t) => t.task.status === "in_progress")],
-        ["Completed", n((t) => t.task.status === "completed")], ["Overdue", n((t) => isOverdue(t.task, today))],
+        ["Tasks", list.length], ...STATUSES.map((s): [string, number] => [STATUS_LABEL[s], n((t) => t.task.status === s)]), ["Overdue", n((t) => isOverdue(t.task, today))],
       ],
     };
   }

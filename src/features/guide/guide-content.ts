@@ -17,8 +17,8 @@ export const GUIDE: Record<Role, Topic[]> = {
       image: { name: "employee-today", alt: "The Today page with the work timer and open tasks" }, link: { href: "/employee", label: "Open Today" },
     },
     {
-      id: "tasks", title: "Record time on your tasks", text: "Your manager sees how long each task takes, so start the task that you are working on.",
-      steps: ["Press Start on a task. Only one task runs at a time: starting another one pauses the first.", "A break pauses the task, and it continues when you resume. Checking out stops it.", "Press Mark completed when every stage is done. A video edit also needs a Google Drive link."],
+      id: "tasks", title: "Record time on your tasks", text: "Each task goes from To do to In progress, In review and Done. Your manager approves the last step.",
+      steps: ["Press Start on a task. Only one task runs at a time: starting another one pauses the first.", "A break pauses the task, and it continues when you resume. Checking out stops it.", "When every stage is done, press Send for review on the task, or drag its card to In review. A video edit needs a Google Drive link first."],
       image: { name: "employee-tasks", alt: "The task board with the time spent on each task" }, link: { href: "/employee/tasks", label: "Open My tasks" },
     },
     {
@@ -55,6 +55,11 @@ export const GUIDE: Record<Role, Topic[]> = {
       image: { name: "manager-project", alt: "A project with its modules, stages and time spent" }, link: { href: "/manager/projects", label: "Open Projects" },
     },
     {
+      id: "tasks", title: "Plan, follow and approve tasks", text: "A task moves one step at a time: Backlog, To do, In progress, In review, Done.",
+      steps: ["Open Tasks and press New task. Put it in To do, or in the Backlog to plan it later.", "Follow the work on the Board, or switch to List to sort and filter. Drag a card, or use its status menu, to move it.", "Open a task in In review. Press Approve, or Request changes and say what to change.", "You can give tasks to yourself too. Another manager or an admin approves those."],
+      image: { name: "manager-tasks", alt: "The task board with four columns, filters and cards" }, link: { href: "/manager/tasks", label: "Open Tasks" },
+    },
+    {
       id: "leave", title: "Decide on leave", text: "You get an email for each request, and the menu shows how many are waiting.",
       steps: ["Open Leave. You see who else in the team is away on the same dates.", "Press Approve, or press Reject and give a reason.", "The employee gets an email, and the balance is updated."],
       image: { name: "manager-leave", alt: "Leave requests that wait for a decision, and the calendar" }, link: { href: "/manager/leave", label: "Open Leave" },
@@ -84,7 +89,7 @@ export const GUIDE: Record<Role, Topic[]> = {
     },
     {
       id: "dashboard", title: "4. Follow the company", text: "The dashboard shows everyone today, and updates every 30 seconds.",
-      steps: ["Everyone today lists check-in, check-out, breaks, hours and tasks.", "Open Projects to follow every project, module by module.", "Open the audit log to see who changed what."],
+      steps: ["Everyone today lists check-in, check-out, breaks, hours and tasks.", "Managers and their work shows each manager's own tasks and those of their teams. Choose a name for the details.", "Open Projects to follow every project, module by module.", "Open the audit log to see who changed what."],
       image: { name: "admin-dashboard", alt: "The admin dashboard with everyone's day" }, link: { href: "/admin", label: "Open the dashboard" },
     },
     SETTINGS,
