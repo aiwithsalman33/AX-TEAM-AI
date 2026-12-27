@@ -1,41 +1,31 @@
-import { Circle, CircleCheck, Clock, Trash2 } from "lucide-react";
+import { Check, Circle, CircleCheck, Trash2 } from "lucide-react";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { TextField } from "@/components/fields";
-import { Avatar, Empty, Progress, StatusTag, Tag, TextLink } from "@/components/page";
-import { formatDate, formatDateTime, formatDuration } from "@/lib/time";
+import { Empty, Progress } from "@/components/page";
+import { formatDateTime } from "@/lib/time";
 import { addStagesAction, removeStageAction, setStageAction } from "./actions";
-import { isOverdue, type TaskExtras, type TaskStatus } from "./service";
-import { StatusButtons } from "./status-buttons";
+import type { TaskExtras } from "./service";
+import { NEXT_STEP, STATUS_LABEL, STATUSES, type TaskStatus } from "./workflow";
 
-export const doneStages = ({ stages }: TaskExtras) => stages.filter((s) => s.doneAt).length;
-
-export const TimeSpent = ({ extras: { ms, running } }: { extras: Pick<TaskExtras, "ms" | "running"> }) => (
-  <span className={`inline-flex items-center gap-1.5 text-xs tabular-nums ${running ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
-    <Clock className="size-3.5" aria-hidden /><span className="sr-only">Time spent: </span>{formatDuration(ms)}{running && ", running"}
-  </span>
-);
-
-type Card = { id: string; title: string; type: string; priority: string; dueDate: string | null; status: TaskStatus };
-
-export function TaskCard({ task, extras, today, base, canManage, assignee, team, showProject = true }: {
-  task: Card; extras: TaskExtras; today: string; base: string; canManage: boolean; assignee?: string | null; team?: string | null; showProject?: boolean;
-}) {
-  const overdue = isOverdue(task, today);
-  const done = doneStages(extras);
+/** Where the task is on its way from the backlog to done, and what comes next. */
+export function StepBar({ status }: { status: TaskStatus }) {
+  const at = STATUSES.indexOf(status);
   return (
-    <article className="grid content-start gap-3 rounded-lg border bg-card p-4">
-      <div>
-        {showProject && extras.project && <p className="mb-0.5 truncate text-xs text-muted-foreground">{extras.project}</p>}
-        <h3 className="leading-snug break-words"><TextLink href={`${base}/tasks/${task.id}`}>{task.title}</TextLink></h3>
-      </div>
-      <div className="flex flex-wrap gap-1.5"><StatusTag value={task.priority} />{task.type === "video_edit" && <Tag>Video edit</Tag>}{overdue && <Tag tone="bad">Overdue</Tag>}</div>
-      {extras.stages.length > 0 && <div className="grid gap-1"><span className="text-xs text-muted-foreground">{done} of {extras.stages.length} stages done</span><Progress done={done} total={extras.stages.length} label="Stages done" /></div>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{task.dueDate ? `Due ${formatDate(task.dueDate)}` : "No due date"}</span><TimeSpent extras={extras} />
-      </div>
-      {canManage && <p className="flex items-center gap-2 text-xs text-muted-foreground">{assignee && <Avatar name={assignee} className="size-6 text-[0.625rem]" />}<span>{assignee ?? "Nobody assigned"}{team && `, ${team}`}</span></p>}
-      {(canManage || task.status !== "completed") && <div className="flex flex-wrap gap-2 border-t pt-3"><StatusButtons id={task.id} status={task.status} canManage={canManage} running={extras.running} /></div>}
-    </article>
+    <div className="grid gap-2">
+      <ol aria-label="Steps" className="flex items-center gap-1 overflow-x-auto pb-1">
+        {STATUSES.map((s, i) => {
+          const done = i < at || status === "completed";
+          return (
+            <li key={s} aria-current={i === at ? "step" : undefined} className="flex flex-1 items-center gap-2 last:flex-none">
+              <span aria-hidden className={`grid size-5 shrink-0 place-items-center rounded-full text-[0.6875rem] font-semibold ${done ? "bg-green-700 text-white" : i === at ? "bg-primary text-primary-foreground" : "bg-border text-muted-foreground"}`}>{done ? <Check className="size-3" /> : i + 1}</span>
+              <span className={`text-xs whitespace-nowrap ${i === at ? "font-semibold" : "text-muted-foreground"}`}>{STATUS_LABEL[s]}</span>
+              {i < STATUSES.length - 1 && <span aria-hidden className={`h-px min-w-4 flex-1 ${i < at ? "bg-green-700" : "bg-border"}`} />}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="text-sm text-muted-foreground">{NEXT_STEP[status]}</p>
+    </div>
   );
 }
 
@@ -51,7 +41,7 @@ export function StageList({ taskId, stages, locked, mayRemove, nameOf, timezone 
         {stages.map((s) => {
           const Icon = s.doneAt ? CircleCheck : Circle;
           return (
-            <li key={s.id} className="flex items-center gap-2 py-2">
+            <li key={s.id} className="flex items-center gap-2 py-1.5">
               {locked
                 ? <Icon className={`mx-2 size-5 ${s.doneAt ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`} aria-hidden />
                 : (

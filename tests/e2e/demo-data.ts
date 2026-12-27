@@ -26,7 +26,8 @@ export async function addDemoData(db: Client) {
       values ($1, $2, $3, $4, $5, '+91 90000 00000', $6, false, now(), now() - interval '12 days')`, [id, role, teamId, name, email, day(-200)]);
     return id;
   };
-  await db.query("update shift_settings set start_time = '10:00', end_time = '18:00'");
+  // The day off is the day before yesterday, so today is a working day whenever the pictures are made.
+  await db.query("update shift_settings set start_time = '10:00', end_time = '18:00', weekly_off_days = array[extract(isodow from ($1::date - 2))::smallint]", [day(0)]);
   const engineering = await one("insert into departments (name) values ('Engineering')", []);
   const media = await one("insert into departments (name) values ('Media')", []);
   const team = async (department: string, name: string) => (await one("insert into teams (department_id, name) values ($1, $2)", [department, name])).id!;
@@ -74,6 +75,9 @@ export async function addDemoData(db: Client) {
   const invoices = await task({ team: batch1, project: portal, who: arjun, title: "Invoice download", status: "todo", due: 4, stages: [["PDF layout", false], ["Download link", false]] });
   const landing = await task({ team: batch1, project: portal, who: divya, title: "Landing page", status: "completed", due: -1, stages: [["Text", true], ["Design", true], ["Build", true]] });
   const review = await task({ team: batch1, who: arjun, title: "Review pull requests", status: "in_progress", priority: "low", due: 0, stages: [] });
+  await task({ team: batch1, project: portal, who: divya, title: "Password reset email is sent twice", status: "in_review", priority: "urgent", due: 0, type: "bug", stages: [["Find the cause", true], ["Fix and test", true]] });
+  await task({ team: batch1, project: portal, who: kavya, title: "Plan the pilot with two customers", status: "in_progress", priority: "high", due: 3, type: "story", stages: [["Choose the customers", true], ["Agree the dates", false]] });
+  await task({ team: batch1, project: portal, who: arjun, title: "Export orders to a spreadsheet", status: "backlog", priority: "low", due: 12, type: "story", stages: [] });
   const gps = await task({ team: batch2, project: app, who: farhan, title: "Location check", status: "in_progress", priority: "urgent", due: 0, stages: [["Ask for permission", true], ["Compare with the site", true], ["Show the result", false]] });
   const offline = await task({ team: batch2, project: app, who: meena, title: "Offline queue", status: "todo", due: 1, stages: [["Save locally", false], ["Send later", false]] });
   const course = await task({ team: interns, who: nikhil, title: "Finish the onboarding course", status: "in_progress", due: 3, stages: [["Part 1", true], ["Part 2", false]] });

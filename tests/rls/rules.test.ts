@@ -117,39 +117,78 @@ describe("tasks", () => {
     (await query(c.managerA, "insert into tasks (team_id, assignee_id, title, type, created_by) values ($1, $2, 'Edit', $3, $4) returning id", [c.teamA, c.alice, type, c.managerA])).rows[0]!.id as string;
   const set = (user: string, id: string, change: string) => query(user, `update tasks set ${change} where id = $1`, [id]);
 
-  it("the assignee moves it forward only, and changes nothing else", async () => {
+  it("moves one step at a time, and only a manager approves it", async () => {
     const id = await createTask();
-    await expect(set(c.alice, id, "status = 'completed'")).rejects.toThrow(/Start the task/);
+    await expect(set(c.alice, id, "status = 'in_review'")).rejects.toThrow(/one step at a time/);
+    await expect(set(c.managerA, id, "status = 'completed'")).rejects.toThrow(/one step at a time/);
     await expect(set(c.alice, id, "title = 'Mine'")).rejects.toThrow(/only change the status/);
     await set(c.alice, id, "status = 'in_progress'");
-    await set(c.alice, id, "status = 'completed'");
+    await expect(set(c.alice, id, "status = 'todo'")).rejects.toThrow(/manager or admin/);
+    await set(c.alice, id, "status = 'in_review'");
+    await expect(set(c.alice, id, "status = 'completed'")).rejects.toThrow(/must approve/);
+    await set(c.managerA, id, "status = 'completed'");
     await expect(set(c.alice, id, "status = 'in_progress'")).rejects.toThrow(/manager or admin/);
     await set(c.managerA, id, "status = 'in_progress'");
     const { rows } = await query(c.alice, "select to_status, changed_by from task_status_history where task_id = $1 order by changed_at", [id]);
     expect(rows).toEqual([
       { to_status: "todo", changed_by: c.managerA },
       { to_status: "in_progress", changed_by: c.alice },
-      { to_status: "completed", changed_by: c.alice },
+      { to_status: "in_review", changed_by: c.alice },
+      { to_status: "completed", changed_by: c.managerA },
       { to_status: "in_progress", changed_by: c.managerA },
     ]);
   });
 
-  it("a video edit needs a Drive link to be completed, and then keeps it", async () => {
+  it("starts in the backlog or in to do, and only a manager plans it", async () => {
+    const add = async (status: string) => (await query(c.managerA, "insert into tasks (team_id, assignee_id, title, status, created_by) values ($1, $2, 'x', $3, $4) returning id, status, number", [c.teamA, c.alice, status, c.managerA])).rows[0]!;
+    expect((await add("completed")).status).toBe("todo");
+    const { id, status, number } = await add("backlog");
+    expect(status).toBe("backlog");
+    await expect(set(c.alice, id, "status = 'todo'")).rejects.toThrow(/plan this task/);
+    await set(c.managerA, id, "status = 'todo'");
+    await expect(set(c.admin, id, `number = ${number + 1000}`)).rejects.toThrow(/number/); // the key never changes
+  });
+
+  it("a manager can be given a task of their team, and cannot approve it", async () => {
+    const add = (user: string, team: string, assignee: string) => query(user, "insert into tasks (team_id, assignee_id, title, created_by) values ($1, $2, 'Own', $3) returning id", [team, assignee, user]);
+    await expect(add(c.admin, c.teamB, c.managerA)).rejects.toThrow(/active member or manager/);
+    const id = (await add(c.admin, c.teamA, c.managerA)).rows[0]!.id as string;
+    await set(c.managerA, id, "status = 'in_progress'");
+    await set(c.managerA, id, "status = 'in_review'");
+    await expect(set(c.managerA, id, "status = 'completed'")).rejects.toThrow(/your own work/);
+    await expect(set(c.managerA, id, `status = 'completed', assignee_id = '${c.alice}'`)).rejects.toThrow(/your own work/);
+    for (const user of [c.managerB, c.alice, c.bob]) expect((await query(user, "select 1 from tasks where id = $1", [id])).rowCount).toBe(0);
+    expect((await set(c.admin, id, "status = 'completed'")).rowCount).toBe(1);
+  });
+
+  it("names of assignees reach only people who may see them", async () => {
+    const id = await createTask();
+    const name = async (user: string) => (await query(user, "select app.task_assignee($1) as name", [id])).rows[0]!.name;
+    expect(await Promise.all([c.admin, c.managerA, c.alice, c.amir, c.managerB].map(name))).toEqual(["employee", "employee", "employee", null, null]);
+    const people = async (user: string) => (await query(user, "select user_id from app.assignable_people() where team_id in ($1, $2)", [c.teamA, c.teamB])).rows.map((r) => r.user_id).sort();
+    expect(await people(c.alice)).toEqual([]);
+    expect(await people(c.managerA)).toEqual([c.managerA, c.alice, c.amir].sort());
+    expect(await people(c.admin)).toEqual([c.managerA, c.managerB, c.alice, c.amir, c.bob].sort());
+  });
+
+  it("a video edit needs a Drive link before its review, and then keeps it", async () => {
     const id = await createTask("video_edit");
     await set(c.alice, id, "status = 'in_progress'");
-    await expect(set(c.alice, id, "status = 'completed'")).rejects.toThrow(/Drive link/);
+    await expect(set(c.alice, id, "status = 'in_review'")).rejects.toThrow(/Drive link/);
     const link = (url: string) => query(c.alice, "insert into task_links (task_id, url, added_by) values ($1, $2, $3)", [id, url, c.alice]);
     for (const url of ["http://drive.google.com/x", "https://drive.google.com.evil.test/x", "https://evil.test/https://drive.google.com/x", "https://drive.google.com@evil.test/x", "javascript:alert(1)"]) {
       await expect(link(url)).rejects.toThrow(/drive_only/);
     }
     await link("https://drive.google.com/file/d/abc/view");
-    await set(c.alice, id, "status = 'completed'");
+    await set(c.alice, id, "status = 'in_review'");
+    await expect(query(c.alice, "delete from task_links where task_id = $1", [id])).rejects.toThrow(/must keep/);
+    await set(c.managerA, id, "status = 'completed'");
     await expect(query(c.alice, "delete from task_links where task_id = $1", [id])).rejects.toThrow(/must keep/);
   });
 
   it("the assignee must belong to the team", async () => {
     const id = await createTask();
-    await expect(set(c.managerA, id, `assignee_id = '${c.bob}'`)).rejects.toThrow(/member of the team/);
+    await expect(set(c.managerA, id, `assignee_id = '${c.bob}'`)).rejects.toThrow(/member or manager of the team/);
   });
 });
 

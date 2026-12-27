@@ -40,13 +40,13 @@ test("take the pictures of the guide", async ({ browser }) => {
   const people = { asha: "admin", kavya: "manager", arjun: "employee" } as const;
   const shots = {
     arjun: [["/employee", "employee-today"], ["/employee/tasks", "employee-tasks"], [`/employee/tasks/${login}`, "employee-task"], ["/employee/leave", "employee-leave"], ["/settings", "settings"]],
-    kavya: [["/manager", "manager-dashboard"], ["/manager/team", "manager-team"], [`/manager/projects/${portal}`, "manager-project"], ["/manager/leave", "manager-leave"], ["/manager/reports?kind=time", "manager-reports"]],
+    kavya: [["/manager", "manager-dashboard"], ["/manager/team", "manager-team"], ["/manager/tasks", "manager-tasks"], [`/manager/projects/${portal}`, "manager-project"], ["/manager/leave", "manager-leave"], ["/manager/reports?kind=time", "manager-reports"]],
     asha: [["/admin", "admin-dashboard"], ["/admin/organisation", "admin-organisation"], ["/admin/users", "admin-users"]],
   } as const;
   const more = {
     arjun: ["/employee", "/employee/projects", `/employee/projects/${portal}`, "/employee/tasks", "/employee/attendance", `/employee/tasks/${login}`, "/employee/leave", "/guide", "/settings"],
-    kavya: ["/manager", "/manager/team", "/manager/projects", `/manager/projects/${portal}`, "/manager/tasks", "/manager/leave", "/manager/attendance", "/manager/my-work", "/manager/reports"],
-    asha: ["/admin", "/admin/organisation", "/admin/organisation?view=managers", "/admin/users", "/admin/attendance", "/admin/settings", "/admin/audit", "/admin/leave"],
+    kavya: ["/manager", "/manager/team", "/manager/projects", `/manager/projects/${portal}`, "/manager/tasks", "/manager/tasks?view=list", "/manager/tasks?view=backlog", `/manager/tasks/${login}`, "/manager/leave", "/manager/attendance", "/manager/my-work", "/manager/reports"],
+    asha: ["/admin", "/admin/tasks", "/admin/organisation", "/admin/organisation?view=managers", "/admin/users", "/admin/attendance", "/admin/settings", "/admin/audit", "/admin/leave"],
   } as const;
   await Promise.all((["arjun", "kavya", "asha"] as const).map(async (who) => {
     const page = await open(who);

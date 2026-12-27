@@ -5,6 +5,7 @@ import { userAction } from "@/lib/action";
 import { UserError } from "@/lib/errors";
 import { checkbox, date, driveLink, id, optionalId, optionalText, text } from "@/lib/validation";
 import * as service from "./service";
+import { STATUS_LABEL } from "./workflow";
 
 const taskFields = z.object({
   teamId: id,
@@ -12,7 +13,7 @@ const taskFields = z.object({
   assigneeId: optionalId,
   title: text("Title", 200),
   description: optionalText(5000),
-  type: z.enum(["general", "video_edit"]),
+  type: z.enum(["general", "story", "bug", "video_edit"]),
   priority: z.enum(["low", "medium", "high", "urgent"]),
   dueDate: date.optional(),
 });
@@ -21,9 +22,9 @@ const taskFields = z.object({
 const stageLines = z.string().max(5000, "This text is too long.").transform((v) => v.split("\n").map((s) => s.trim()).filter(Boolean))
   .pipe(z.array(z.string().max(200, "Keep each stage under 200 characters.")).max(50, "Add at most 50 stages."));
 
-export const createTaskAction = userAction(["admin", "manager"], taskFields.extend({ stages: stageLines.optional() }), async ({ user, tx }, input) => {
+export const createTaskAction = userAction(["admin", "manager"], taskFields.extend({ stages: stageLines.optional(), status: z.enum(["backlog", "todo"]).optional() }), async ({ user, tx }, input) => {
   await service.createTask(tx, user.id, input);
-  return "Task created.";
+  return input.status === "backlog" ? "Task added to the backlog." : "Task created.";
 });
 
 export const updateTaskAction = userAction(["admin", "manager"], taskFields.extend({ id }), async ({ tx }, { id, ...input }) => {
@@ -40,19 +41,24 @@ const everyone = ["admin", "manager", "employee"] as const;
 
 export const setTaskStatusAction = userAction(
   [...everyone],
-  z.object({ id, status: z.enum(["todo", "in_progress", "completed"]) }),
+  z.object({ id, status: z.enum(["backlog", "todo", "in_progress", "in_review", "completed"], "Choose a status.") }),
   async ({ tx }, input) => {
     await service.setTaskStatus(tx, input.id, input.status);
-    return "Status updated.";
+    return `Moved to ${STATUS_LABEL[input.status]}.`;
   },
 );
 
-export const startTaskAction = userAction(["employee"], z.object({ id }), async ({ tx }, input) => {
+export const requestChangesAction = userAction(["admin", "manager"], z.object({ id, note: text("What to change", 2000) }), async ({ user, tx }, input) => {
+  await service.requestChanges(tx, input.id, user.id, input.note);
+  return "Sent back with your comment.";
+});
+
+export const startTaskAction = userAction(["employee", "manager"], z.object({ id }), async ({ tx }, input) => {
   await service.startTask(tx, input.id);
   return "The time on this task is running.";
 });
 
-export const pauseTaskAction = userAction(["employee"], z.object({}), async ({ tx }) => {
+export const pauseTaskAction = userAction(["employee", "manager"], z.object({}), async ({ tx }) => {
   await service.pauseTask(tx);
   return "Task paused.";
 });

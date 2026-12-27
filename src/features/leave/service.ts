@@ -46,7 +46,7 @@ export async function balances(tx: Tx, userId: string, year: number) {
 }
 
 /** Opens missing leave accounts for the current leave year. */
-export const openAccounts = (tx: Tx) => tx.execute(sql`select app.ensure_leave_accounts()`);
+const openAccounts = (tx: Tx) => tx.execute(sql`select app.ensure_leave_accounts()`);
 
 /** Days left and used per person and type, for everyone the current user may see. */
 export async function allBalances(tx: Tx, year: number) {

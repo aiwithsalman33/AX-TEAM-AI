@@ -9,7 +9,8 @@ import { balances, currentLeaveYear, leaveToDecide, listLeave } from "@/features
 import { LeaveDecisions, LeaveTable } from "@/features/leave/views";
 import { ReportFilterForm } from "@/features/reports/filter-form";
 import { parseFilter } from "@/features/reports/service";
-import { isOverdue, listTasks, timeByDay } from "@/features/tasks/service";
+import { IssueTable } from "@/features/tasks/issue-table";
+import { listTasks, timeByDay, toIssues } from "@/features/tasks/service";
 import type { CurrentUser } from "@/lib/session";
 import { addDays, formatDate, formatDuration, formatTime, startOfMonth } from "@/lib/time";
 import { personDetails } from "./service";
@@ -35,7 +36,7 @@ export async function PersonPage({ viewer, id, params }: { viewer: CurrentUser; 
         days: (await attendanceDays(tx, from, to, { userId: id })).reverse(),
         balances: await balances(tx, id, await currentLeaveYear(tx)), leave: await listLeave(tx, { userId: id, limit: 100 }),
         waiting: (await leaveToDecide(tx, viewer)).filter((l) => l.request.userId === id),
-        corrections: await corrections(tx, { userId: id }), tasks: await listTasks(tx, { assigneeId: id, recent: true }),
+        corrections: await corrections(tx, { userId: id }), tasks: await toIssues(tx, viewer, await listTasks(tx, { assigneeId: id, recent: true }), today),
         time: await timeByDay(tx, { from, to, userId: id }, timezone),
       },
     };
@@ -51,7 +52,7 @@ export async function PersonPage({ viewer, id, params }: { viewer: CurrentUser; 
   ];
   const month = work?.month;
   const spent = [...Map.groupBy(work?.time ?? [], (t) => t.taskId).values()].map((rows) => ({ ...rows[0]!, ms: rows.reduce((n, r) => n + r.ms, 0) })).toSorted((a, b) => b.ms - a.ms);
-  const open = work?.tasks.filter((t) => t.task.status !== "completed") ?? [];
+  const open = work?.tasks.filter((t) => t.status !== "completed") ?? [];
   return (
     <>
       <p className="text-sm"><TextLink href={base}>{isAdmin ? "All users" : "My team"}</TextLink></p>
@@ -73,7 +74,7 @@ export async function PersonPage({ viewer, id, params }: { viewer: CurrentUser; 
             <Stat icon={Clock} label="Today" value={formatDuration(work.live?.workedMs ?? 0)} hint={work.live?.checkInAt ? `In ${formatTime(work.live.checkInAt, work.timezone)}, out ${formatTime(work.live.checkOutAt, work.timezone)}, ${work.live.breakCount} break(s)` : "Not checked in"} tone="green" />
             <Stat icon={CalendarRange} label="This month" value={formatDuration(month.workedMs)} hint={`${month.late} late arrival(s)`} />
             <Stat icon={UserCheck} label="Days present" value={month.present} hint={`${month.absent} absent this month`} tone="blue" />
-            <Stat icon={ListTodo} label="Open tasks" value={open.length} hint={`${open.filter((t) => isOverdue(t.task, work.today)).length} overdue`} tone="amber" />
+            <Stat icon={ListTodo} label="Open tasks" value={open.length} hint={`${open.filter((t) => t.overdue).length} overdue, ${open.filter((t) => t.status === "in_review").length} in review`} tone="amber" />
           </StatGrid>
           {work.live && work.live.tasks.length > 0 && <Section title="Tasks today"><TasksToday tasks={work.live.tasks} href={`/${viewer.role}/tasks`} /></Section>}
           {work.waiting.length > 0 && <Section title="Leave waiting for a decision"><LeaveDecisions items={work.waiting} isAdmin={isAdmin} base={base} /></Section>}
@@ -82,11 +83,10 @@ export async function PersonPage({ viewer, id, params }: { viewer: CurrentUser; 
           </Section>
           <Section title="Leave requests and approvals"><LeaveTable items={work.leave} admin={isAdmin} timezone={work.timezone} /></Section>
           <ReportFilterForm filter={work.filter} error={work.error} />
-          {profile.role === "employee" && (
-            <Section title="Time on tasks" description={`${formatDuration(spent.reduce((n, t) => n + t.ms, 0))} in this period`}>
-              <DataTable head={["Task", "Project", "Time"]} empty="No time was recorded on tasks in this period." rows={spent.map((t) => ({ key: t.taskId, cells: [<TextLink key="l" href={`/${viewer.role}/tasks/${t.taskId}`}>{t.task}</TextLink>, t.project ?? "–", formatDuration(t.ms)] }))} />
-            </Section>
-          )}
+          <Section title="Tasks" description="Everything that is open, and what was done in the last 30 days"><IssueTable issues={work.tasks} base={`/${viewer.role}`} /></Section>
+          <Section title="Time on tasks" description={`${formatDuration(spent.reduce((n, t) => n + t.ms, 0))} in this period`}>
+            <DataTable head={["Task", "Project", "Time"]} empty="No time was recorded on tasks in this period." rows={spent.map((t) => ({ key: t.taskId, cells: [<TextLink key="l" href={`/${viewer.role}/tasks/${t.taskId}`}>{t.task}</TextLink>, t.project ?? "–", formatDuration(t.ms)] }))} />
+          </Section>
           <Section title="Attendance by day"><DayTable days={work.days.map((d) => ({ ...d, name: undefined }))} timezone={work.timezone} /></Section>
           <Section title="Check-in and check-out times">
             <SessionTable
@@ -95,15 +95,6 @@ export async function PersonPage({ viewer, id, params }: { viewer: CurrentUser; 
             />
           </Section>
           {work.corrections.length > 0 && <Section title="Attendance corrections"><CorrectionList items={work.corrections} timezone={work.timezone} mode="view" /></Section>}
-          <Section title="Tasks">
-            <DataTable head={["Task", "Team", "Priority", "Status", "Due"]} empty="There are no tasks." rows={work.tasks.map(({ task, team: taskTeam }) => ({
-              key: task.id,
-              cells: [
-                <TextLink key="l" href={`/${viewer.role}/tasks/${task.id}`}>{task.title}</TextLink>, taskTeam, <StatusTag key="p" value={task.priority} />, <StatusTag key="s" value={task.status} />,
-                <span key="d" className="flex gap-1.5">{formatDate(task.dueDate)}{isOverdue(task, work.today) && <Tag tone="bad">Overdue</Tag>}</span>,
-              ],
-            }))} />
-          </Section>
         </>
       )}
       <Section title="Last sign-ins and sign-outs"><LoginHistory items={data.logins} timezone={viewer.timezone} /></Section>

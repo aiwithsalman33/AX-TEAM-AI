@@ -116,8 +116,11 @@ test("employee works a day on a phone", async ({ browser }) => {
   await expect(page.getByRole("dialog")).toContainText("You checked in at");
   await page.keyboard.press("Escape");
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  for (const path of ["/employee", "/employee/tasks", "/employee/tasks?view=list"]) {
+    await page.goto(path);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
 });
 
 test("manager assigns a video edit, which needs a Drive link", async ({ browser }) => {
@@ -128,18 +131,19 @@ test("manager assigns a video edit, which needs a Drive link", async ({ browser 
   await expect(page.getByText("Omar Other")).toHaveCount(0);
   await page.goto("/manager/tasks");
   await page.getByRole("button", { name: "New task" }).click();
-  await page.getByLabel("Title").fill("Edit the launch reel");
-  await page.getByLabel("Assignee").selectOption({ label: "Priya Editor" });
-  await page.getByLabel("Type").selectOption("video_edit");
-  await page.getByLabel("Due date").fill("2026-01-05");
-  await page.getByRole("button", { name: "Create task" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Title").fill("Edit the launch reel");
+  await form.getByLabel("Assignee").selectOption({ label: "Priya Editor" });
+  await form.getByLabel("Type").selectOption("video_edit");
+  await form.getByLabel("Due date").fill("2026-01-05");
+  await form.getByRole("button", { name: "Create task" }).click();
   await expect(page.getByText("Overdue", { exact: true })).toBeVisible();
 
   const priya = pages.priya!;
   await priya.goto("/employee/tasks");
   await priya.getByRole("button", { name: "Start" }).click();
-  await priya.getByRole("button", { name: "Mark completed" }).click();
-  await expect(priya.getByRole("alert").filter({ hasText: "needs a Drive link" })).toBeVisible();
+  await priya.getByLabel("Status of AX-1").selectOption({ label: "In review" });
+  await expect(priya.getByText("needs a Drive link").first()).toBeVisible();
   await priya.getByRole("link", { name: "Edit the launch reel" }).click();
   await priya.getByLabel("Drive link").fill("https://example.com/video");
   await priya.getByRole("button", { name: "Add link" }).click();
@@ -150,9 +154,74 @@ test("manager assigns a video edit, which needs a Drive link", async ({ browser 
   await priya.getByLabel("Comment").fill("Ready for review");
   await priya.getByRole("button", { name: "Add comment" }).click();
   await expect(priya.getByText("Ready for review")).toBeVisible();
-  await priya.getByRole("button", { name: "Mark completed" }).click();
-  await expect(priya.getByRole("button", { name: "Mark completed" })).toHaveCount(0);
-  await expect(priya.getByRole("button", { name: "Reopen" })).toHaveCount(0);
+  await priya.getByRole("button", { name: "Send for review" }).click();
+  await expect(priya.getByRole("button", { name: "Send for review" })).toHaveCount(0);
+  await expect(priya.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+  await page.goto("/manager");
+  await expect(page.getByRole("link", { name: /^Tasks waiting: 1/ })).toBeVisible();
+  await page.getByRole("link", { name: "Edit the launch reel" }).first().click();
+  await page.getByRole("button", { name: "Request changes" }).click();
+  await page.getByLabel("What to change").fill("Shorten the intro");
+  await page.getByRole("button", { name: "Send back" }).click();
+  await expect(page.getByText("Changes requested: Shorten the intro")).toBeVisible();
+  await priya.reload();
+  await expect(priya.getByText("Changes requested: Shorten the intro")).toBeVisible();
+  await priya.getByRole("button", { name: "Send for review" }).click();
+  await expect(priya.getByRole("button", { name: "Send for review" })).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByText("moved it from In review to Done")).toBeVisible();
+});
+
+test("tasks are planned in the backlog, dragged on the board and found in the list", async () => {
+  const page = pages.manager!;
+  await page.goto("/manager/tasks");
+  await page.getByRole("button", { name: "New task" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Title").fill("Plan the next quarter");
+  await form.getByLabel("Assignee").selectOption({ label: "Meera Manager" }); // managers have tasks too
+  await form.getByLabel("Add to").selectOption("backlog");
+  await form.getByRole("button", { name: "Create task" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Plan the next quarter" })).toHaveCount(0); // not on the board yet
+  await page.getByRole("link", { name: "Backlog", exact: true }).click();
+  await page.getByLabel("Status of AX-2").selectOption({ label: "To do" });
+  await expect(page.getByText("The backlog is empty.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Board", exact: true }).click();
+  const column = (name: string) => page.getByRole("region", { name, exact: true });
+  const card = page.getByRole("article").filter({ hasText: "Plan the next quarter" });
+  await expect(column("To do").getByText("Plan the next quarter")).toBeVisible();
+  await card.dragTo(column("Done")); // two steps too far
+  await expect(column("To do").getByText("Plan the next quarter")).toBeVisible();
+  for (const step of ["In progress", "In review"]) {
+    await expect(card).toHaveAttribute("draggable", "true"); // locked while a move is being saved
+    await card.dragTo(column(step));
+    await expect(column(step).getByText("Plan the next quarter")).toBeVisible();
+    await expect(page.getByText(`Moved to ${step}.`)).toBeVisible();
+  }
+  await expect(page.getByLabel("Status of AX-2").getByRole("option", { name: "Done" })).toHaveCount(0); // not one's own work
+
+  await page.getByRole("link", { name: "List", exact: true }).click();
+  await expect(page).toHaveURL(/view=list/);
+  await page.getByLabel("Search tasks").fill("ax-2");
+  await page.getByLabel("Search tasks").press("Enter");
+  await expect(page.getByRole("row")).toHaveCount(2);
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page.getByRole("row")).toHaveCount(3);
+  await page.getByLabel("Filter by type").selectOption({ label: "Video edit" });
+  await expect(page).toHaveURL(/type=video_edit/);
+  await expect(page.getByRole("row")).toHaveCount(2);
+
+  const admin = pages.admin!;
+  await admin.goto("/admin");
+  await admin.getByRole("row", { name: /Meera Manager/ }).filter({ hasText: "meera@example.test" }).getByRole("link", { name: "Meera Manager" }).click();
+  await expect(admin.getByRole("row", { name: /Plan the next quarter/ })).toContainText("AX-2");
+  await admin.getByLabel("Status of AX-2").selectOption({ label: "Done" });
+  await expect(admin.getByText("Moved to Done.")).toBeVisible();
 });
 
 test("a project is followed module by module, with stages and time", async () => {
@@ -178,7 +247,7 @@ test("a project is followed module by module, with stages and time", async () =>
   await expect(priya.getByText(/, running/)).toBeVisible();
   await priya.getByRole("link", { name: "Teaser" }).click();
   await expect(priya).toHaveURL(/tasks\/[0-9a-f-]+$/);
-  await priya.getByRole("button", { name: "Mark completed" }).click();
+  await priya.getByRole("button", { name: "Send for review" }).click();
   await expect(priya.getByRole("alert").filter({ hasText: "Finish every stage" })).toBeVisible();
   await priya.getByRole("button", { name: "Finish stage: Script" }).click();
   await expect(priya.getByText(/Done by Priya Editor/)).toHaveCount(1);
@@ -194,8 +263,12 @@ test("a project is followed module by module, with stages and time", async () =>
   await expect(priya.getByRole("button", { name: "Continue" })).toBeVisible();
   await priya.getByRole("button", { name: "Finish stage: Rough cut" }).click();
   await expect(priya.getByText(/Done by Priya Editor/)).toHaveCount(2);
-  await priya.getByRole("button", { name: "Mark completed" }).click();
-  await expect(priya.getByRole("button", { name: "Mark completed" })).toHaveCount(0);
+  await priya.getByRole("button", { name: "Send for review" }).click();
+  await expect(priya.getByRole("button", { name: "Send for review" })).toHaveCount(0);
+  await manager.goto("/manager/projects");
+  await manager.getByRole("link", { name: /Launch campaign/ }).click();
+  await manager.getByLabel(/Status of AX-/).selectOption({ label: "Done" });
+  await expect(manager.getByText("1 of 1", { exact: true })).toBeVisible();
   await priya.goto("/employee/projects");
   await expect(priya.getByText("1 of 1 modules done")).toBeVisible();
 });
@@ -280,7 +353,7 @@ test("a manager checks in, sees the team, and is checked out by signing out", as
 
   const admin = pages.admin!;
   await admin.goto("/admin");
-  const row = admin.getByRole("row", { name: /Meera Manager/ });
+  const row = admin.getByRole("row", { name: /Meera Manager/ }).first();
   await expect(row).toContainText("Checked out");
   await row.getByRole("link", { name: "Meera Manager" }).click();
   await expect(admin.getByText("Media: Video")).toBeVisible();
@@ -477,8 +550,8 @@ test("deactivating a user signs them out at once", async () => {
 
 test("every page opens for its role without errors", async () => {
   const routes = {
-    admin: ["", "/organisation", "/organisation?view=managers", "/projects", "/users", "/attendance", "/leave", "/tasks", "/reports", "/reports?kind=tasks", "/reports?kind=leave", "/reports?kind=time", "/settings", "/audit"],
-    manager: ["", "/team", "/projects", "/my-work", "/attendance", "/leave", "/tasks", "/reports"],
+    admin: ["", "/organisation", "/organisation?view=managers", "/projects", "/users", "/attendance", "/leave", "/tasks", "/tasks?view=list", "/tasks?view=nonsense&team=x&sort=x&assignee=x", "/reports", "/reports?kind=tasks", "/reports?kind=leave", "/reports?kind=time", "/settings", "/audit"],
+    manager: ["", "/team", "/projects", "/my-work", "/attendance", "/leave", "/tasks", "/tasks?view=list&sort=due&dir=desc", "/tasks?view=backlog", "/reports"],
     priya: ["", "/projects", "/attendance", "/leave", "/tasks", "/reports"],
   };
   for (const [who, paths] of Object.entries(routes)) {
