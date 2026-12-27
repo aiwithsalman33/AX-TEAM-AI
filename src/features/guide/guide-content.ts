@@ -18,7 +18,7 @@ export const GUIDE: Record<Role, Topic[]> = {
     },
     {
       id: "tasks", title: "Record time on your tasks", text: "Each task goes from To do to In progress, In review and Done. Your manager approves the last step.",
-      steps: ["Press Start on a task. Only one task runs at a time: starting another one pauses the first.", "A break pauses the task, and it continues when you resume. Checking out stops it.", "When every stage is done, press Send for review on the task, or drag its card to In review. A video edit needs a Google Drive link first."],
+      steps: ["Press Start on a task. Only one task runs at a time: starting another one pauses the first.", "A break pauses the task, and it continues when you resume. Checking out stops it.", "When every stage is done, press Send for review on the task, or drag its card to In review. For a video edit, you are asked for the Google Drive link of the video."],
       image: { name: "employee-tasks", alt: "The task board with the time spent on each task" }, link: { href: "/employee/tasks", label: "Open My tasks" },
     },
     {

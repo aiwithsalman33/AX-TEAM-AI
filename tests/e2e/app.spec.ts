@@ -144,17 +144,18 @@ test("manager assigns a video edit, which needs a Drive link", async ({ browser 
   await priya.getByRole("button", { name: "Start" }).click();
   await priya.getByLabel("Status of AX-1").selectOption({ label: "In review" });
   await expect(priya.getByText("needs a Drive link").first()).toBeVisible();
-  await priya.getByRole("link", { name: "Edit the launch reel" }).click();
-  await priya.getByLabel("Drive link").fill("https://example.com/video");
-  await priya.getByRole("button", { name: "Add link" }).click();
-  await expect(priya.getByText("Only https links on drive.google.com are accepted.")).toBeVisible();
-  await priya.getByLabel("Drive link").fill("https://drive.google.com/file/d/abc/view");
-  await priya.getByRole("button", { name: "Add link" }).click();
-  await expect(priya.getByRole("link", { name: /drive.google.com/ })).toBeVisible();
+  await priya.getByRole("button", { name: "Open task" }).click();
   await priya.getByLabel("Comment").fill("Ready for review");
   await priya.getByRole("button", { name: "Add comment" }).click();
   await expect(priya.getByText("Ready for review")).toBeVisible();
   await priya.getByRole("button", { name: "Send for review" }).click();
+  const send = priya.getByRole("dialog");
+  await send.getByLabel("Video link").fill("https://example.com/video");
+  await send.getByRole("button", { name: "Send" }).click();
+  await expect(send.getByText("Only https links on drive.google.com are accepted.")).toBeVisible();
+  await send.getByLabel("Video link").fill("https://drive.google.com/file/d/abc/view");
+  await send.getByRole("button", { name: "Send" }).click();
+  await expect(priya.getByRole("link", { name: "Video for review" })).toBeVisible();
   await expect(priya.getByRole("button", { name: "Send for review" })).toHaveCount(0);
   await expect(priya.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
@@ -168,6 +169,9 @@ test("manager assigns a video edit, which needs a Drive link", async ({ browser 
   await priya.reload();
   await expect(priya.getByText("Changes requested: Shorten the intro")).toBeVisible();
   await priya.getByRole("button", { name: "Send for review" }).click();
+  await send.getByLabel("Link to the new version").fill("https://drive.google.com/file/d/second/view");
+  await send.getByRole("button", { name: "Send" }).click();
+  await expect(priya.getByRole("link", { name: "Video for review" })).toHaveCount(2);
   await expect(priya.getByRole("button", { name: "Send for review" })).toHaveCount(0);
   await page.reload();
   await page.getByRole("button", { name: "Approve" }).click();

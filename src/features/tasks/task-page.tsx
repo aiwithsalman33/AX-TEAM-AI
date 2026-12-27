@@ -10,7 +10,7 @@ import { listTeams } from "@/features/people/service";
 import { projectOptions } from "@/features/projects/service";
 import type { CurrentUser } from "@/lib/session";
 import { formatDate, formatDateTime, formatDuration } from "@/lib/time";
-import { addCommentAction, addLinkAction, archiveTaskAction, removeLinkAction, requestChangesAction, setTaskStatusAction } from "./actions";
+import { addCommentAction, addLinkAction, archiveTaskAction, removeLinkAction, requestChangesAction, sendVideoForReviewAction, setTaskStatusAction } from "./actions";
 import { StatusSelect, TimerButton } from "./controls";
 import { PriorityIcon, TimeSpent, TypeIcon } from "./issue";
 import { assignablePeople, canRecordTime, isOverdue, taskDetail, viewerOf } from "./service";
@@ -56,7 +56,14 @@ export async function TaskPage({ user, id, activity }: { user: CurrentUser; id: 
         <h1 className="text-2xl font-semibold tracking-tight break-words">{task.title}</h1>
         <div className="flex flex-wrap items-center gap-2">
           <TimerButton issue={issue} />
-          {task.status === "in_progress" && moves.includes("in_review") && <ActionButton action={setTaskStatusAction} values={{ id, status: "in_review" }} size="xs" variant="outline">Send for review</ActionButton>}
+          {task.status === "in_progress" && moves.includes("in_review") && (task.type === "video_edit" ? (
+            <FormDialog trigger="Send for review" title="Send the video for review" description="Share the file with your manager in Google Drive first, or they cannot open it." size="xs">
+              <ActionForm action={sendVideoForReviewAction} submit="Send">
+                <input type="hidden" name="id" value={id} />
+                <Field label={links.length > 0 ? "Link to the new version (optional)" : "Video link"} name="url" type="url" placeholder="https://drive.google.com/…" required={links.length === 0} maxLength={2000} hint={links.length > 0 ? "Leave it empty if the link on the task is still the right one." : "Only links on drive.google.com"} />
+              </ActionForm>
+            </FormDialog>
+          ) : <ActionButton action={setTaskStatusAction} values={{ id, status: "in_review" }} size="xs" variant="outline">Send for review</ActionButton>)}
           {task.status === "in_review" && viewer.manages && (
             <>
               {moves.includes("completed") && <ActionButton action={setTaskStatusAction} values={{ id, status: "completed" }} size="xs">Approve</ActionButton>}

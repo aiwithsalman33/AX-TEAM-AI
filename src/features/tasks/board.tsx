@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { TextLink } from "@/components/page";
 import { moveTask } from "./controls";
@@ -8,6 +9,7 @@ import { BOARD, type Issue, STATUS_LABEL, type TaskStatus } from "./workflow";
 
 /** Columns with cards that can be dragged. The menu on each card does the same by keyboard and touch. */
 export function Board({ issues, totals, base, allHref }: { issues: Issue[]; totals: Record<string, number>; base: string; allHref: string }) {
+  const router = useRouter();
   const [, start] = useTransition();
   const [cards, place] = useOptimistic(issues, (now: Issue[], to: { id: string; status: TaskStatus }) => now.map((i) => (i.id === to.id ? { ...i, status: to.status, moves: [] } : i)));
   const [dragged, setDragged] = useState<Issue | null>(null);
@@ -16,7 +18,7 @@ export function Board({ issues, totals, base, allHref }: { issues: Issue[]; tota
 
   const move = (id: string, status: TaskStatus) => start(async () => {
     place({ id, status });
-    await moveTask(id, status);
+    await moveTask(id, status, router.push);
   });
 
   return (
